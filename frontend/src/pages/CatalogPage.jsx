@@ -1,0 +1,540 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { apiRequest } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { RevealOnScroll } from '../components/ScrollEffects';
+import {
+  BrandMarquee,
+  EquipmentFallbackArt,
+  FeatureCrystalSphere3D,
+  FeatureCube3D,
+  FeatureHexRing3D,
+  HeroCyberShowcase,
+  HolographicStoryBanner,
+  ParkAnalyticsChartVisual,
+  StatusBadge,
+} from '../components/CyberVisuals';
+
+const EquipmentCatalogCard = ({ item }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [item.image_url]);
+
+  const showImage = Boolean(item.image_url) && !imgFailed;
+
+  return (
+    <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-white/10 bg-[#111322]/90 transition duration-300 hover:-translate-y-1.5 hover:border-[#B8FF29]/60 hover:shadow-[0_18px_50px_rgba(139,92,246,0.28)]">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0A0C16]">
+        {showImage ? (
+          <img
+            src={item.image_url}
+            alt={item.name}
+            onError={() => setImgFailed(true)}
+            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          />
+        ) : (
+          <EquipmentFallbackArt name={item.name} categoryName={item.category_name} />
+        )}
+
+        <div className="absolute left-3 top-3">
+          <StatusBadge status={item.status} />
+        </div>
+      </div>
+
+      <div className="flex flex-1 flex-col p-5">
+        <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-300">
+          {item.category_name || 'Без категорії'}
+        </span>
+
+        <h3 className="mt-1.5 font-display text-2xl font-bold uppercase tracking-wide text-white transition group-hover:text-[#B8FF29]">
+          {item.name}
+        </h3>
+
+        {item.description && (
+          <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-400">
+            {item.description}
+          </p>
+        )}
+
+        <div className="mt-auto flex items-end justify-between border-t border-white/10 pt-5">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+              Тариф оренди
+            </p>
+            <div className="mt-0.5 flex items-baseline gap-1.5">
+              <span className="font-display text-3xl font-extrabold text-white">
+                {item.daily_price} ₴
+              </span>
+              <span className="text-xs uppercase tracking-wider text-slate-400">/ доба</span>
+            </div>
+          </div>
+
+          <span className="rounded-sm border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+            #{String(item.id || '').slice(-4)}
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+};
+
+const STEPS = [
+  {
+    num: '01',
+    title: 'Оберіть сетап',
+    text: 'Вибирайте консолі, VR-шоломи, сімрейсинг-бази, дрони чи зарядні станції з актуальним статусом та прозорою ціною за добу.',
+  },
+  {
+    num: '02',
+    title: 'Забронюйте онлайн',
+    text: 'Авторизуйтесь у Rentify за кілька секунд і зафіксуйте потрібні дати для вечірки, стріму чи виїзної зйомки без зайвої бюрократії.',
+  },
+  {
+    num: '03',
+    title: 'Підключай та грай',
+    text: 'Забирайте повністю заряджений і готовий до старту комплект у точці видачі та повертайте після завершення сесії.',
+  },
+];
+
+const CatalogPage = () => {
+  const { user } = useAuth();
+  const location = useLocation();
+  const [items, setItems] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [activeCategory, setActiveCategory] = useState('ALL');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const isStaff = user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+
+  useEffect(() => {
+    if (location.hash === '#equipment-grid') {
+      const timer = window.setTimeout(() => {
+        document.getElementById('equipment-grid')?.scrollIntoView({ behavior: 'smooth' });
+      }, 80);
+      return () => window.clearTimeout(timer);
+    }
+  }, [location.hash]);
+
+  useEffect(() => {
+    const fetchCatalogData = async () => {
+      try {
+        const [equipmentRes, categoriesRes] = await Promise.allSettled([
+          apiRequest('/equipment'),
+          apiRequest('/categories'),
+        ]);
+
+        if (equipmentRes.status === 'rejected') {
+          throw equipmentRes.reason;
+        }
+
+        const equipmentData = equipmentRes.value || [];
+        setItems(equipmentData);
+
+        if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
+          setCategories(categoriesRes.value);
+        } else {
+          const derivedMap = new Map();
+          equipmentData.forEach((item) => {
+            if (item.category_id && !derivedMap.has(item.category_id)) {
+              derivedMap.set(item.category_id, {
+                id: item.category_id,
+                name: item.category_name || 'Без категорії',
+              });
+            }
+          });
+          setCategories(Array.from(derivedMap.values()));
+        }
+      } catch (err) {
+        setError(err.message || 'Не вдалося завантажити каталог');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchCatalogData();
+  }, []);
+
+  const filteredEquipment = useMemo(() => {
+    if (activeCategory === 'ALL') return items;
+    return items.filter((item) => item.category_id === activeCategory);
+  }, [items, activeCategory]);
+
+  const stats = useMemo(() => {
+    const total = items.length;
+    const available = items.filter((i) => i.status === 'AVAILABLE').length;
+    const rented = items.filter((i) => i.status === 'RENTED').length;
+    const maintenance = items.filter((i) => i.status === 'MAINTENANCE').length;
+    const minPrice = total > 0 ? Math.min(...items.map((i) => Number(i.daily_price))) : 0;
+
+    return {
+      total,
+      available,
+      rented,
+      maintenance,
+      minPrice,
+      availablePct: total ? Math.round((available / total) * 100) : 0,
+      rentedPct: total ? Math.round((rented / total) * 100) : 0,
+      maintenancePct: total ? Math.round((maintenance / total) * 100) : 0,
+    };
+  }, [items]);
+
+  const scrollToSection = (id) => {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  return (
+    <div className="space-y-20 sm:space-y-28">
+      <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#101222]/85 px-6 py-10 shadow-[0_24px_90px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:px-12 sm:py-14">
+        <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-cyan-500/25 blur-[100px]" />
+        <div className="pointer-events-none absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-fuchsia-600/25 blur-[110px]" />
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600/20 blur-[100px]" />
+
+        <div className="relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <p className="inline-flex items-center gap-2 rounded-sm border border-[#B8FF29]/30 bg-[#B8FF29]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#B8FF29]" />
+              Оренда геймінгу, VR та екшн-техніки
+            </p>
+
+            <h1 className="mt-4 font-display text-5xl font-extrabold uppercase leading-[1.02] tracking-wide text-white sm:text-7xl">
+              Геймінг, VR і дрони{' '}
+              <span className="bg-gradient-to-r from-cyan-300 via-violet-400 to-fuchsia-400 bg-clip-text text-transparent">
+                без обмежень
+              </span>
+            </h1>
+
+            <p className="mt-5 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+              Консолі PlayStation, Xbox і Nintendo, VR-шоломи Meta Quest, кокпіти Moza й Fanatec,
+              дрони DJI, камери Insta360 та зарядні станції EcoFlow. Прозорий тариф за добу та
+              миттєва видача.
+            </p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => scrollToSection('equipment-grid')}
+                className="flex cursor-pointer items-center gap-2 rounded-sm bg-[#B8FF29] px-7 py-3.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_28px_rgba(184,255,41,0.35)] transition hover:-translate-y-0.5 hover:bg-[#c8ff57] hover:shadow-[0_0_42px_rgba(184,255,41,0.6)]"
+              >
+                Дивитись каталог
+                <ArrowRight className="h-4 w-4" />
+              </button>
+
+              {isStaff ? (
+                <Link
+                  to="/admin"
+                  className="rounded-sm border border-white/20 bg-white/5 px-6 py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition hover:border-cyan-400/60 hover:bg-cyan-400/10"
+                >
+                  Панель адміна
+                </Link>
+              ) : !user ? (
+                <Link
+                  to="/register"
+                  className="rounded-sm border border-white/20 bg-white/5 px-6 py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition hover:border-violet-400/60 hover:bg-violet-500/10"
+                >
+                  Створити акаунт
+                </Link>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5">
+            <HeroCyberShowcase />
+          </div>
+        </div>
+
+        <div className="relative z-10 mt-8 flex justify-center border-t border-white/10 pt-5">
+          <button
+            type="button"
+            onClick={() => scrollToSection('story-section')}
+            className="group flex cursor-pointer items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-slate-400 transition hover:text-[#B8FF29]"
+          >
+            Прокрутіть далі
+            <ChevronDown className="h-4 w-4 animate-bounce text-[#B8FF29]" />
+          </button>
+        </div>
+      </section>
+
+      <RevealOnScroll>
+        <section id="story-section" className="scroll-mt-24 space-y-8">
+          <HolographicStoryBanner />
+
+          <div className="grid grid-cols-1 items-start gap-8 rounded-2xl border border-white/10 bg-[#101222]/65 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
+            <div className="md:col-span-5">
+              <h2 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-wide text-white sm:text-5xl">
+                ІСТОРІЯ RENTIFY
+              </h2>
+            </div>
+
+            <div className="space-y-3 text-sm leading-relaxed text-slate-300 md:col-span-7">
+              <p>
+                Навіщо витрачати десятки тисяч гривень на нову консоль, VR-шолом, директ-драйв кермо
+                чи FPV-дрон заради вікенду з друзями або тестового заїзду? Rentify відкриває доступ
+                до флагманських девайсів для геймінгу, стрімінгу й екшн-зйомок за чесною добовою
+                ставкою.
+              </p>
+              <p className="text-slate-400">
+                Кожен комплект перевіряється, оновлюється та повністю заряджається перед видачею, а
+                статус у каталозі синхронізується в реальному часі — бронюй потрібний сетап за пару
+                кліків без дзвінків і очікування.
+              </p>
+            </div>
+          </div>
+        </section>
+      </RevealOnScroll>
+
+      <RevealOnScroll>
+        <section className="rounded-2xl border border-white/10 bg-[#101222]/65 p-7 backdrop-blur-md sm:p-10">
+          <div className="border-b border-white/10 pb-6">
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-violet-400">
+              Три прості кроки
+            </p>
+            <h2 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
+              ЯК ПРАЦЮЄ ОРЕНДА
+            </h2>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-3">
+            {STEPS.map((step, index) => (
+              <RevealOnScroll key={step.num} delay={index * 120}>
+                <div className="group relative rounded-xl border border-transparent p-4 transition duration-300 hover:border-white/10 hover:bg-white/[0.02]">
+                  <span className="font-display text-6xl font-extrabold leading-none text-white/10 transition duration-300 group-hover:text-[#B8FF29]/45">
+                    {step.num}
+                  </span>
+                  <h3 className="-mt-3 flex items-center gap-2 font-display text-2xl font-bold uppercase tracking-wide text-white">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#B8FF29] shadow-[0_0_8px_#B8FF29]" />
+                    {step.title}
+                  </h3>
+                  <p className="mt-2.5 text-sm leading-relaxed text-slate-400">{step.text}</p>
+                </div>
+              </RevealOnScroll>
+            ))}
+          </div>
+        </section>
+      </RevealOnScroll>
+
+      <section className="space-y-14">
+        <RevealOnScroll className="text-center">
+          <h2 className="font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
+            ОДНА МЕТА — <span className="text-[#B8FF29]">МАКСИМУМ FPS</span>
+          </h2>
+        </RevealOnScroll>
+
+        <RevealOnScroll direction="left">
+          <div className="grid grid-cols-1 items-center gap-8 rounded-2xl border border-white/10 bg-[#101222]/55 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
+            <div className="space-y-3 md:col-span-7">
+              <h3 className="font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-4xl">
+                ТЕСТУЙ ТОП-ЗАЛІЗО І ЕКОНОМ ДО <span className="text-[#B8FF29]">5X БЮДЖЕТУ</span>
+              </h3>
+              <p className="text-sm leading-relaxed text-slate-300">
+                Не заморожуй бюджет у купівлі дорогої консолі, VR-гарнітури Meta Quest чи кокпіту
+                Fanatec і Moza. Орендуй флагмани на вихідні, турнір із друзями або спробуй девайс у
+                справі перед власною покупкою.
+              </p>
+            </div>
+            <div className="md:col-span-5">
+              <FeatureCube3D />
+            </div>
+          </div>
+        </RevealOnScroll>
+
+        <RevealOnScroll direction="right">
+          <div className="grid grid-cols-1 items-center gap-8 rounded-2xl border border-white/10 bg-[#101222]/55 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
+            <div className="order-2 md:order-1 md:col-span-5">
+              <FeatureCrystalSphere3D />
+            </div>
+            <div className="order-1 space-y-3 md:order-2 md:col-span-7">
+              <h3 className="font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-4xl">
+                ЖИВИЙ СТАТУС ПАРКУ І <span className="text-cyan-300">ТОЧНИЙ КОНТРОЛЬ ДАТ</span>
+              </h3>
+              <p className="text-sm leading-relaxed text-slate-300">
+                Жодних накладок чи подвійних бронювань перед вечірнім стрімом або виїздом на
+                локацію. Статус кожної консолі, дрона DJI чи станції EcoFlow оновлюється в реальному
+                часі — ти бачиш, що вільно просто зараз.
+              </p>
+            </div>
+          </div>
+        </RevealOnScroll>
+
+        <RevealOnScroll direction="left">
+          <div className="grid grid-cols-1 items-center gap-8 rounded-2xl border border-white/10 bg-[#101222]/55 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
+            <div className="space-y-3 md:col-span-7">
+              <h3 className="font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-4xl">
+                ПОВНИЙ ЗАРЯД І ГОТОВНІСТЬ <span className="text-fuchsia-400">З ПЕРШОЇ ХВИЛИНИ</span>
+              </h3>
+              <p className="text-sm leading-relaxed text-slate-300">
+                Геймпади, VR-контролери, акумулятори дронів DJI, камери Insta360 та станції EcoFlow
+                і Proove видаються зарядженими на 100% і з повним комплектом кабелів. Просто вмикай
+                і поринай у гру чи ефір.
+              </p>
+            </div>
+            <div className="md:col-span-5">
+              <FeatureHexRing3D />
+            </div>
+          </div>
+        </RevealOnScroll>
+      </section>
+
+      <RevealOnScroll direction="scale">
+        <section className="space-y-6 rounded-2xl border border-white/10 bg-[#101222]/80 p-6 backdrop-blur-xl sm:p-8">
+          <ParkAnalyticsChartVisual
+            availablePct={stats.availablePct}
+            rentedPct={stats.rentedPct}
+            maintenancePct={stats.maintenancePct}
+          />
+
+          <div className="space-y-2.5 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.18em]">
+              <span className="text-[#B8FF29]">● Доступно {stats.availablePct}%</span>
+              <span className="text-violet-300">● В оренді {stats.rentedPct}%</span>
+              <span className="text-fuchsia-300">● На сервісі {stats.maintenancePct}%</span>
+            </div>
+            <div className="flex h-3 w-full overflow-hidden rounded-sm bg-white/10">
+              <div
+                style={{ width: `${stats.availablePct}%` }}
+                className="bg-gradient-to-r from-[#B8FF29] to-cyan-400 transition-all duration-700"
+              />
+              <div
+                style={{ width: `${stats.rentedPct}%` }}
+                className="bg-violet-500 transition-all duration-700"
+              />
+              <div
+                style={{ width: `${stats.maintenancePct}%` }}
+                className="bg-fuchsia-500 transition-all duration-700"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 pt-2 sm:grid-cols-4">
+            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                Усього в парку
+              </p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-white">
+                {stats.total} ОД.
+              </p>
+            </div>
+            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                Готово до видачі
+              </p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-[#B8FF29]">
+                {stats.available} ОД.
+              </p>
+            </div>
+            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                Категорій девайсів
+              </p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-white">
+                {categories.length}
+              </p>
+            </div>
+            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
+                Старт ціни / доба
+              </p>
+              <p className="mt-1 font-display text-3xl font-extrabold text-cyan-300">
+                {stats.minPrice > 0 ? `${stats.minPrice} ₴` : '—'}
+              </p>
+            </div>
+          </div>
+        </section>
+      </RevealOnScroll>
+
+      <section id="equipment-grid" className="scroll-mt-24">
+        <RevealOnScroll>
+          <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <h2 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
+                КАТАЛОГ ДЕВАЙСІВ
+              </h2>
+            </div>
+            <span className="w-fit rounded-sm border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
+              Показано: <strong className="text-[#B8FF29]">{filteredEquipment.length}</strong> з{' '}
+              {items.length}
+            </span>
+          </div>
+
+          {categories.length > 0 && (
+            <div className="mb-8 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveCategory('ALL')}
+                className={`cursor-pointer rounded-sm border px-4 py-2 text-[11px] font-bold uppercase tracking-[0.16em] transition ${
+                  activeCategory === 'ALL'
+                    ? 'border-[#B8FF29] bg-[#B8FF29] text-[#080910] shadow-[0_0_18px_rgba(184,255,41,0.3)]'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                Усі категорії
+              </button>
+              {categories.map((cat) => (
+                <button
+                  type="button"
+                  key={cat.id}
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`cursor-pointer rounded-sm border px-4 py-2 text-[11px] font-bold uppercase tracking-[0.16em] transition ${
+                    activeCategory === cat.id
+                      ? 'border-[#B8FF29] bg-[#B8FF29] text-[#080910] shadow-[0_0_18px_rgba(184,255,41,0.3)]'
+                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-cyan-400/50 hover:text-white'
+                  }`}
+                >
+                  {cat.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </RevealOnScroll>
+
+        {loading ? (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3].map((n) => (
+              <div
+                key={n}
+                className="h-80 animate-pulse rounded-xl border border-white/10 bg-[#121426]"
+              />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-5 text-sm text-rose-200">
+            Помилка завантаження каталогу: {error}
+          </div>
+        ) : filteredEquipment.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-white/15 bg-[#101222]/60 p-14 text-center">
+            <p className="font-display text-2xl font-bold uppercase tracking-wide text-white">
+              {items.length === 0 ? 'Каталог поки порожній' : 'У цій категорії поки немає девайсів'}
+            </p>
+            <p className="mt-2 text-sm text-slate-400">
+              {items.length === 0
+                ? 'Додайте першу позицію через панель управління.'
+                : 'Оберіть іншу категорію або додайте позицію в панелі адміністратора.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredEquipment.map((item, idx) => (
+              <RevealOnScroll key={item.id} delay={(idx % 3) * 90}>
+                <EquipmentCatalogCard item={item} />
+              </RevealOnScroll>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <RevealOnScroll>
+        <section className="space-y-4">
+          <p className="text-center text-[11px] font-bold uppercase tracking-[0.26em] text-slate-400">
+            Топові бренди геймінгу, VR, екшн-зйомки та енергії
+          </p>
+          <BrandMarquee />
+        </section>
+      </RevealOnScroll>
+    </div>
+  );
+};
+
+export default CatalogPage;

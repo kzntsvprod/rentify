@@ -1,1 +1,96 @@
 @import "tailwindcss";
+
+@layer base {
+    html {
+        scroll-behavior: smooth;
+    }
+
+    body {
+        background-color: #080910;
+        color: #f8fafc;
+        font-family: "Inter", system-ui, -apple-system, sans-serif;
+    }
+}
+
+.font-display {
+    font-family: "Barlow Condensed", "Inter", sans-serif;
+}
+
+@keyframes floatY {
+    0%,
+    100% {
+        transform: translateY(0px);
+    }
+    50% {
+        transform: translateY(-12px);
+    }
+}
+
+@keyframes floatSlow {
+    0%,
+    100% {
+        transform: translateY(0px) rotate(0deg);
+    }
+    50% {
+        transform: translateY(-9px) rotate(2deg);
+    }
+}
+
+@keyframes pulseSlow {
+    0%,
+    100% {
+        opacity: 0.55;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.9;
+        transform: scale(1.08);
+    }
+}
+
+@keyframes shimmerMove {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: -200% 0;
+    }
+}
+
+@keyframes marqueeScroll {
+    0% {
+        transform: translate3d(0, 0, 0);
+    }
+    100% {
+        transform: translate3d(-100%, 0, 0);
+    }
+}
+
+.animate-float {
+    animation: floatY 5.5s ease-in-out infinite;
+}
+
+.animate-float-delayed {
+    animation: floatY 6s ease-in-out 1.4s infinite;
+}
+
+.animate-float-slow {
+    animation: floatSlow 7s ease-in-out infinite;
+}
+
+.animate-pulse-slow {
+    animation: pulseSlow 6s ease-in-out infinite;
+}
+
+.animate-shimmer {
+    animation: shimmerMove 6s linear infinite;
+}
+
+.animate-marquee {
+    animation: marqueeScroll 38s linear infinite;
+    will-change: transform;
+}
+
+.marquee-wrapper:hover .animate-marquee {
+    animation-play-state: paused;
+}
