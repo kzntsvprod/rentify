@@ -1,8 +1,11 @@
 from fastapi import HTTPException, status
+from datetime import date
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
+from ..repositories.booking_repo import BookingRepository
 from ..schemas.enums import EquipmentStatus
 from ..schemas.equipment import CategoryCreate, EquipmentCreate, EquipmentUpdate
+from .date_utils import has_date_overlap, parse_date, validate_date_range
 
 
 class CategoryService:
@@ -46,9 +49,15 @@ class CategoryService:
 
 
 class EquipmentService:
-    def __init__(self, equipment_repo: EquipmentRepository, category_repo: CategoryRepository):
+    def __init__(
+        self,
+        equipment_repo: EquipmentRepository,
+        category_repo: CategoryRepository,
+        booking_repo: BookingRepository | None = None,
+    ):
         self.equipment_repo = equipment_repo
         self.category_repo = category_repo
+        self.booking_repo = booking_repo
 
     async def list_equipment(
         self,
@@ -57,13 +66,46 @@ class EquipmentService:
         search: str | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> list[dict]:
+        if (start_date is None) ^ (end_date is None):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Потрібно передати обидві дати: startDate та endDate",
+            )
+
+        busy_ids: set[str] = set()
+        exclude_statuses: list[str] | None = None
+
+        if start_date and end_date:
+            try:
+                validate_date_range(start_date, end_date)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+
+            if self.booking_repo is not None:
+                active_bookings = await self.booking_repo.list_active()
+                for booking in active_bookings:
+                    b_start = parse_date(booking["start_date"])
+                    b_end = parse_date(booking["end_date"])
+                    if has_date_overlap(start_date, end_date, b_start, b_end):
+                        busy_ids.add(str(booking["equipment_id"]))
+
+            if status_filter is None:
+                exclude_statuses = [EquipmentStatus.MAINTENANCE.value]
+
         items = await self.equipment_repo.list_filtered(
             category_id=category_id,
             status=status_filter.value if status_filter else None,
             search=search,
             min_price=min_price,
             max_price=max_price,
+            exclude_ids=busy_ids,
+            exclude_statuses=exclude_statuses,
         )
         categories = await self.category_repo.list_all()
         category_map = {c["id"]: c["name"] for c in categories}

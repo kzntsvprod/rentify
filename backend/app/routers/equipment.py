@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, Query, Response, status
+from datetime import date
 from ..database import get_database
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
+from ..repositories.booking_repo import BookingRepository
 from ..services.equipment_service import EquipmentService
 from ..schemas.enums import EquipmentStatus, UserRole
 from ..schemas.equipment import (
@@ -17,7 +19,11 @@ router = APIRouter(prefix="/equipment", tags=["Equipment"])
 
 def get_equipment_service() -> EquipmentService:
     db = get_database()
-    return EquipmentService(EquipmentRepository(db), CategoryRepository(db))
+    return EquipmentService(
+        EquipmentRepository(db),
+        CategoryRepository(db),
+        BookingRepository(db),
+    )
 
 
 @router.get("", response_model=list[EquipmentOut])
@@ -27,6 +33,8 @@ async def list_equipment(
     search: str | None = Query(default=None),
     min_price: float | None = Query(default=None, ge=0),
     max_price: float | None = Query(default=None, ge=0),
+    start_date: date | None = Query(default=None, alias="startDate"),
+    end_date: date | None = Query(default=None, alias="endDate"),
     service: EquipmentService = Depends(get_equipment_service),
 ):
     return await service.list_equipment(
@@ -35,6 +43,8 @@ async def list_equipment(
         search=search,
         min_price=min_price,
         max_price=max_price,
+        start_date=start_date,
+        end_date=end_date,
     )
 
 

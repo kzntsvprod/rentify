@@ -27,6 +27,8 @@ class EquipmentRepository:
         search: str | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
+        exclude_ids: set[str] | None = None,
+        exclude_statuses: list[str] | None = None,
     ) -> list[dict]:
         query: dict = {}
 
@@ -34,6 +36,8 @@ class EquipmentRepository:
             query["category_id"] = category_id
         if status:
             query["status"] = status
+        elif exclude_statuses:
+            query["status"] = {"$nin": exclude_statuses}
         if search:
             query["name"] = {"$regex": re.escape(search.strip()), "$options": "i"}
         if min_price is not None or max_price is not None:
@@ -43,6 +47,12 @@ class EquipmentRepository:
             if max_price is not None:
                 price_filter["$lte"] = max_price
             query["daily_price"] = price_filter
+        if exclude_ids:
+            valid_ids = [
+                ObjectId(eq_id) for eq_id in exclude_ids if ObjectId.is_valid(eq_id)
+            ]
+            if valid_ids:
+                query["_id"] = {"$nin": valid_ids}
 
         cursor = self.collection.find(query).sort("_id", -1)
         return [self._serialize(doc) async for doc in cursor]
