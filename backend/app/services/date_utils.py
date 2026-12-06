@@ -20,7 +20,15 @@ def has_date_overlap(
     start_b: date,
     end_b: date,
 ) -> bool:
-    """Перевіряє перетин двох інтервалів дат (включно з граничними днями)."""
     validate_date_range(start_a, end_a)
     validate_date_range(start_b, end_b)
     return start_a <= end_b and end_a >= start_b
+
+
+def calculate_total_price(daily_price: float, start_date: date, end_date: date) -> float:
+    validate_date_range(start_date, end_date)
+    if daily_price <= 0:
+        raise ValueError("Добова ціна має бути більшою за 0")
+
+    days = (end_date - start_date).days + 1
+    return round(daily_price * days, 2)
