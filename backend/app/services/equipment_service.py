@@ -1,5 +1,5 @@
-from fastapi import HTTPException, status
 from datetime import date
+from fastapi import HTTPException, status
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
 from ..repositories.booking_repo import BookingRepository
@@ -59,6 +59,15 @@ class EquipmentService:
         self.category_repo = category_repo
         self.booking_repo = booking_repo
 
+    @staticmethod
+    def _resolve_effective_status(item: dict, rented_today_ids: set[str]) -> str:
+        raw_status = item["status"]
+        if raw_status == EquipmentStatus.MAINTENANCE.value:
+            return raw_status
+        if str(item["id"]) in rented_today_ids:
+            return EquipmentStatus.RENTED.value
+        return raw_status
+
     async def list_equipment(
         self,
         category_id: str | None = None,
@@ -75,9 +84,6 @@ class EquipmentService:
                 detail="Потрібно передати обидві дати: startDate та endDate",
             )
 
-        busy_ids: set[str] = set()
-        exclude_statuses: list[str] | None = None
-
         if start_date and end_date:
             try:
                 validate_date_range(start_date, end_date)
@@ -87,20 +93,30 @@ class EquipmentService:
                     detail=str(exc),
                 ) from exc
 
-            if self.booking_repo is not None:
-                active_bookings = await self.booking_repo.list_active()
-                for booking in active_bookings:
-                    b_start = parse_date(booking["start_date"])
-                    b_end = parse_date(booking["end_date"])
-                    if has_date_overlap(start_date, end_date, b_start, b_end):
-                        busy_ids.add(str(booking["equipment_id"]))
+        today = date.today()
+        rented_today_ids: set[str] = set()
+        busy_ids: set[str] = set()
+        exclude_statuses: list[str] | None = None
 
-            if status_filter is None:
-                exclude_statuses = [EquipmentStatus.MAINTENANCE.value]
+        if self.booking_repo is not None:
+            active_bookings = await self.booking_repo.list_active()
+            for booking in active_bookings:
+                b_start = parse_date(booking["start_date"])
+                b_end = parse_date(booking["end_date"])
+                eq_id = str(booking["equipment_id"])
+
+                if has_date_overlap(today, today, b_start, b_end):
+                    rented_today_ids.add(eq_id)
+
+                if start_date and end_date and has_date_overlap(start_date, end_date, b_start, b_end):
+                    busy_ids.add(eq_id)
+
+        if start_date and end_date and status_filter is None:
+            exclude_statuses = [EquipmentStatus.MAINTENANCE.value]
 
         items = await self.equipment_repo.list_filtered(
             category_id=category_id,
-            status=status_filter.value if status_filter else None,
+            status=None,
             search=search,
             min_price=min_price,
             max_price=max_price,
@@ -110,9 +126,18 @@ class EquipmentService:
         categories = await self.category_repo.list_all()
         category_map = {c["id"]: c["name"] for c in categories}
 
+        result: list[dict] = []
         for item in items:
+            effective_status = self._resolve_effective_status(item, rented_today_ids)
+
+            if status_filter is not None and effective_status != status_filter.value:
+                continue
+
+            item["status"] = effective_status
             item["category_name"] = category_map.get(item["category_id"])
-        return items
+            result.append(item)
+
+        return result
 
     async def get_equipment(self, equipment_id: str) -> dict:
         item = await self.equipment_repo.find_by_id(equipment_id)
@@ -121,6 +146,20 @@ class EquipmentService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Обладнання не знайдено",
             )
+
+        if (
+            self.booking_repo is not None
+            and item["status"] != EquipmentStatus.MAINTENANCE.value
+        ):
+            today_iso = date.today().isoformat()
+            is_rented_today = await self.booking_repo.has_overlapping_booking(
+                equipment_id=str(item["id"]),
+                start_date_iso=today_iso,
+                end_date_iso=today_iso,
+            )
+            if is_rented_today:
+                item["status"] = EquipmentStatus.RENTED.value
+
         category = await self.category_repo.find_by_id(item["category_id"])
         item["category_name"] = category["name"] if category else None
         return item

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronDown, RotateCcw, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import BookingModal from '../components/BookingModal.jsx';
+import CatalogFilters from '../components/CatalogFilters';
 import { RevealOnScroll } from '../components/ScrollEffects';
 import {
   BrandMarquee,
@@ -16,7 +18,14 @@ import {
   StatusBadge,
 } from '../components/CyberVisuals';
 
-const EquipmentCatalogCard = ({ item }) => {
+const INITIAL_FILTERS = {
+  categoryId: '',
+  status: '',
+  startDate: '',
+  endDate: '',
+};
+
+const EquipmentCatalogCard = ({ item, onBook }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -24,6 +33,7 @@ const EquipmentCatalogCard = ({ item }) => {
   }, [item.image_url]);
 
   const showImage = Boolean(item.image_url) && !imgFailed;
+  const isMaintenance = item.status === 'MAINTENANCE';
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-white/10 bg-[#111322]/90 transition duration-300 hover:-translate-y-1.5 hover:border-[#B8FF29]/60 hover:shadow-[0_18px_50px_rgba(139,92,246,0.28)]">
@@ -59,22 +69,33 @@ const EquipmentCatalogCard = ({ item }) => {
           </p>
         )}
 
-        <div className="mt-auto flex items-end justify-between border-t border-white/10 pt-5">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Тариф оренди
-            </p>
-            <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="font-display text-3xl font-extrabold text-white">
-                {item.daily_price} ₴
-              </span>
-              <span className="text-xs uppercase tracking-wider text-slate-400">/ доба</span>
+        <div className="mt-auto space-y-4 border-t border-white/10 pt-5">
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                Тариф оренди
+              </p>
+              <div className="mt-0.5 flex items-baseline gap-1.5">
+                <span className="font-display text-3xl font-extrabold text-white">
+                  {item.daily_price} ₴
+                </span>
+                <span className="text-xs uppercase tracking-wider text-slate-400">/ доба</span>
+              </div>
             </div>
+
+            <span className="rounded-sm border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+              #{String(item.id || '').slice(-4)}
+            </span>
           </div>
 
-          <span className="rounded-sm border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
-            #{String(item.id || '').slice(-4)}
-          </span>
+          <button
+            type="button"
+            disabled={isMaintenance}
+            onClick={() => onBook(item)}
+            className="w-full cursor-pointer rounded-sm bg-[#B8FF29] py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_20px_rgba(184,255,41,0.2)] transition hover:bg-[#c8ff57] hover:shadow-[0_0_28px_rgba(184,255,41,0.45)] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-500 disabled:shadow-none"
+          >
+            {isMaintenance ? 'На обслуговуванні' : 'Забронювати'}
+          </button>
         </div>
       </div>
     </article>
@@ -102,13 +123,32 @@ const STEPS = [
 const CatalogPage = () => {
   const { user } = useAuth();
   const location = useLocation();
-  const [items, setItems] = useState([]);
+
+  const [allItems, setAllItems] = useState([]);
+  const [filteredEquipment, setFilteredEquipment] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [activeCategory, setActiveCategory] = useState('ALL');
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [selectedEquipment, setSelectedEquipment] = useState(null);
+  const [bookingBanner, setBookingBanner] = useState('');
 
   const isStaff = user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+
+  const hasOnlyOneDate = Boolean(filters.startDate) !== Boolean(filters.endDate);
+  const hasInvalidDateOrder = Boolean(
+    filters.startDate && filters.endDate && filters.endDate < filters.startDate,
+  );
+  const dateFilterWarning = hasOnlyOneDate
+    ? 'Оберіть обидві дати («Дата з» та «Дата по»), щоб відфільтрувати доступні девайси.'
+    : hasInvalidDateOrder
+      ? 'Дата завершення не може бути раніше дати початку.'
+      : '';
+
+  const hasActiveFilters = Boolean(
+    filters.categoryId || filters.status || filters.startDate || filters.endDate,
+  );
 
   useEffect(() => {
     if (location.hash === '#equipment-grid') {
@@ -117,58 +157,101 @@ const CatalogPage = () => {
       }, 80);
       return () => window.clearTimeout(timer);
     }
-  }, [location.hash]);
+  }, [location.hash, location.key]);
 
-  useEffect(() => {
-    const fetchCatalogData = async () => {
-      try {
-        const [equipmentRes, categoriesRes] = await Promise.allSettled([
-          apiRequest('/equipment'),
-          apiRequest('/categories'),
-        ]);
+  const fetchInitialData = useCallback(async () => {
+    try {
+      const [equipmentRes, categoriesRes] = await Promise.allSettled([
+        apiRequest('/equipment'),
+        apiRequest('/categories'),
+      ]);
 
-        if (equipmentRes.status === 'rejected') {
-          throw equipmentRes.reason;
-        }
-
-        const equipmentData = equipmentRes.value || [];
-        setItems(equipmentData);
-
-        if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
-          setCategories(categoriesRes.value);
-        } else {
-          const derivedMap = new Map();
-          equipmentData.forEach((item) => {
-            if (item.category_id && !derivedMap.has(item.category_id)) {
-              derivedMap.set(item.category_id, {
-                id: item.category_id,
-                name: item.category_name || 'Без категорії',
-              });
-            }
-          });
-          setCategories(Array.from(derivedMap.values()));
-        }
-      } catch (err) {
-        setError(err.message || 'Не вдалося завантажити каталог');
-      } finally {
-        setLoading(false);
+      if (equipmentRes.status === 'rejected') {
+        throw equipmentRes.reason;
       }
-    };
 
-    fetchCatalogData();
+      const equipmentData = equipmentRes.value || [];
+      setAllItems(equipmentData);
+
+      if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
+        setCategories(categoriesRes.value);
+      } else {
+        const derivedMap = new Map();
+        equipmentData.forEach((item) => {
+          if (item.category_id && !derivedMap.has(item.category_id)) {
+            derivedMap.set(item.category_id, {
+              id: item.category_id,
+              name: item.category_name || 'Без категорії',
+            });
+          }
+        });
+        setCategories(Array.from(derivedMap.values()));
+      }
+    } catch (err) {
+      setError(err.message || 'Не вдалося завантажити каталог');
+    }
   }, []);
 
-  const filteredEquipment = useMemo(() => {
-    if (activeCategory === 'ALL') return items;
-    return items.filter((item) => item.category_id === activeCategory);
-  }, [items, activeCategory]);
+  useEffect(() => {
+    fetchInitialData();
+  }, [fetchInitialData]);
+
+  const fetchFilteredCatalog = useCallback(async () => {
+    if (hasOnlyOneDate || hasInvalidDateOrder) return;
+
+    setLoading(true);
+    setError('');
+
+    try {
+      const params = new URLSearchParams();
+      if (filters.categoryId) params.append('category_id', filters.categoryId);
+      if (filters.status) params.append('status', filters.status);
+      if (filters.startDate && filters.endDate) {
+        params.append('startDate', filters.startDate);
+        params.append('endDate', filters.endDate);
+      }
+
+      const query = params.toString();
+      const data = await apiRequest(`/equipment${query ? `?${query}` : ''}`);
+      setFilteredEquipment(data || []);
+    } catch (err) {
+      setError(err.message || 'Не вдалося застосувати фільтри');
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    filters.categoryId,
+    filters.status,
+    filters.startDate,
+    filters.endDate,
+    hasOnlyOneDate,
+    hasInvalidDateOrder,
+  ]);
+
+  useEffect(() => {
+    fetchFilteredCatalog();
+  }, [fetchFilteredCatalog]);
+
+  const handleResetFilters = () => {
+    setFilters(INITIAL_FILTERS);
+  };
+
+  const handleBookingSuccess = (booking) => {
+    const bookedName = booking?.equipment_name || selectedEquipment?.name || 'девайс';
+    setSelectedEquipment(null);
+    setBookingBanner(
+      `Заброньовано «${bookedName}» на період ${booking.start_date} — ${booking.end_date} (${booking.total_price} ₴).`,
+    );
+    fetchInitialData();
+    fetchFilteredCatalog();
+  };
 
   const stats = useMemo(() => {
-    const total = items.length;
-    const available = items.filter((i) => i.status === 'AVAILABLE').length;
-    const rented = items.filter((i) => i.status === 'RENTED').length;
-    const maintenance = items.filter((i) => i.status === 'MAINTENANCE').length;
-    const minPrice = total > 0 ? Math.min(...items.map((i) => Number(i.daily_price))) : 0;
+    const total = allItems.length;
+    const available = allItems.filter((i) => i.status === 'AVAILABLE').length;
+    const rented = allItems.filter((i) => i.status === 'RENTED').length;
+    const maintenance = allItems.filter((i) => i.status === 'MAINTENANCE').length;
+    const minPrice = total > 0 ? Math.min(...allItems.map((i) => Number(i.daily_price))) : 0;
 
     return {
       total,
@@ -180,7 +263,7 @@ const CatalogPage = () => {
       rentedPct: total ? Math.round((rented / total) * 100) : 0,
       maintenancePct: total ? Math.round((maintenance / total) * 100) : 0,
     };
-  }, [items]);
+  }, [allItems]);
 
   const scrollToSection = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -264,6 +347,9 @@ const CatalogPage = () => {
 
           <div className="grid grid-cols-1 items-start gap-8 rounded-2xl border border-white/10 bg-[#101222]/65 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
             <div className="md:col-span-5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-cyan-300">
+                // Геймінг • Стрімінг • Екшн
+              </p>
               <h2 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-wide text-white sm:text-5xl">
                 ІСТОРІЯ RENTIFY
               </h2>
@@ -390,7 +476,7 @@ const CatalogPage = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.18em]">
               <span className="text-[#B8FF29]">● Доступно {stats.availablePct}%</span>
               <span className="text-violet-300">● В оренді {stats.rentedPct}%</span>
-              <span className="text-fuchsia-300">● На сервісі {stats.maintenancePct}%</span>
+              <span className="text-fuchsia-300">● На обслуговуванні {stats.maintenancePct}%</span>
             </div>
             <div className="flex h-3 w-full overflow-hidden rounded-sm bg-white/10">
               <div
@@ -445,9 +531,9 @@ const CatalogPage = () => {
         </section>
       </RevealOnScroll>
 
-      <section id="equipment-grid" className="scroll-mt-24">
+      <section id="equipment-grid" className="scroll-mt-24 space-y-6">
         <RevealOnScroll>
-          <div className="mb-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <h2 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
                 КАТАЛОГ ДЕВАЙСІВ
@@ -455,47 +541,44 @@ const CatalogPage = () => {
             </div>
             <span className="w-fit rounded-sm border border-white/10 bg-white/[0.03] px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
               Показано: <strong className="text-[#B8FF29]">{filteredEquipment.length}</strong> з{' '}
-              {items.length}
+              {allItems.length}
             </span>
           </div>
-
-          {categories.length > 0 && (
-            <div className="mb-8 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveCategory('ALL')}
-                className={`cursor-pointer rounded-sm border px-4 py-2 text-[11px] font-bold uppercase tracking-[0.16em] transition ${
-                  activeCategory === 'ALL'
-                    ? 'border-[#B8FF29] bg-[#B8FF29] text-[#080910] shadow-[0_0_18px_rgba(184,255,41,0.3)]'
-                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/30 hover:text-white'
-                }`}
-              >
-                Усі категорії
-              </button>
-              {categories.map((cat) => (
-                <button
-                  type="button"
-                  key={cat.id}
-                  onClick={() => setActiveCategory(cat.id)}
-                  className={`cursor-pointer rounded-sm border px-4 py-2 text-[11px] font-bold uppercase tracking-[0.16em] transition ${
-                    activeCategory === cat.id
-                      ? 'border-[#B8FF29] bg-[#B8FF29] text-[#080910] shadow-[0_0_18px_rgba(184,255,41,0.3)]'
-                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-cyan-400/50 hover:text-white'
-                  }`}
-                >
-                  {cat.name}
-                </button>
-              ))}
-            </div>
-          )}
         </RevealOnScroll>
+
+        <RevealOnScroll>
+          <CatalogFilters
+            categories={categories}
+            filters={filters}
+            onChange={setFilters}
+            onReset={handleResetFilters}
+            dateWarning={dateFilterWarning}
+          />
+        </RevealOnScroll>
+
+        {bookingBanner && (
+          <div className="flex items-center justify-between gap-3 rounded-sm border border-[#B8FF29]/45 bg-[#B8FF29]/10 px-4 py-3 text-sm text-[#B8FF29] shadow-[0_0_24px_rgba(184,255,41,0.12)]">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{bookingBanner}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBookingBanner('')}
+              aria-label="Закрити сповіщення"
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-[#B8FF29]/30 text-[#B8FF29] transition hover:bg-[#B8FF29]/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3].map((n) => (
               <div
                 key={n}
-                className="h-80 animate-pulse rounded-xl border border-white/10 bg-[#121426]"
+                className="h-96 animate-pulse rounded-xl border border-white/10 bg-[#121426]"
               />
             ))}
           </div>
@@ -506,19 +589,31 @@ const CatalogPage = () => {
         ) : filteredEquipment.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/15 bg-[#101222]/60 p-14 text-center">
             <p className="font-display text-2xl font-bold uppercase tracking-wide text-white">
-              {items.length === 0 ? 'Каталог поки порожній' : 'У цій категорії поки немає девайсів'}
+              {allItems.length === 0
+                ? 'Каталог поки порожній'
+                : 'За обраними фільтрами нічого не знайдено'}
             </p>
             <p className="mt-2 text-sm text-slate-400">
-              {items.length === 0
+              {allItems.length === 0
                 ? 'Додайте першу позицію через панель управління.'
-                : 'Оберіть іншу категорію або додайте позицію в панелі адміністратора.'}
+                : 'Спробуйте змінити категорію, статус або діапазон дат оренди.'}
             </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-sm border border-[#B8FF29]/50 bg-[#B8FF29]/10 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.16em] text-[#B8FF29] transition hover:bg-[#B8FF29] hover:text-[#080910]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Скинути фільтри
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filteredEquipment.map((item, idx) => (
               <RevealOnScroll key={item.id} delay={(idx % 3) * 90}>
-                <EquipmentCatalogCard item={item} />
+                <EquipmentCatalogCard item={item} onBook={setSelectedEquipment} />
               </RevealOnScroll>
             ))}
           </div>
@@ -533,6 +628,16 @@ const CatalogPage = () => {
           <BrandMarquee />
         </section>
       </RevealOnScroll>
+
+      {selectedEquipment && (
+        <BookingModal
+          equipment={selectedEquipment}
+          initialStartDate={filters.startDate}
+          initialEndDate={filters.endDate}
+          onClose={() => setSelectedEquipment(null)}
+          onSuccess={handleBookingSuccess}
+        />
+      )}
     </div>
   );
 };
