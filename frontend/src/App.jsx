@@ -2,9 +2,11 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import Navbar from './components/Navbar';
 import { ScrollControls } from './components/ScrollEffects';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import AdminPage from './pages/AdminPage';
 import CatalogPage from './pages/CatalogPage';
 import LoginPage from './pages/LoginPage';
+import MyBookingsPage from './pages/MyBookingsPage';
 import RegisterPage from './pages/RegisterPage';
 
 const StaffRoute = ({ children }) => {
@@ -54,6 +56,7 @@ const AppLayout = () => {
           <Route path="/" element={<CatalogPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          <Route path="/my-bookings" element={<MyBookingsPage />} />
           <Route
             path="/admin"
             element={
@@ -89,9 +92,11 @@ const AppLayout = () => {
 const App = () => {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppLayout />
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <AppLayout />
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   );
 };

@@ -94,6 +94,11 @@ const Navbar = () => {
             >
               Каталог
             </Link>
+            {user && (
+              <NavLink to="/my-bookings" className={navClass}>
+                Мої бронювання
+              </NavLink>
+            )}
             {isStaff && (
               <NavLink to="/admin" className={navClass}>
                 Управління
@@ -160,6 +165,19 @@ const Navbar = () => {
             >
               Каталог
             </Link>
+            {user && (
+              <NavLink
+                to="/my-bookings"
+                onClick={closeMenu}
+                className={({ isActive }) =>
+                  `py-2 text-xs font-bold uppercase tracking-[0.18em] ${
+                    isActive ? 'text-[#B8FF29]' : 'text-slate-200'
+                  }`
+                }
+              >
+                Мої бронювання
+              </NavLink>
+            )}
             {isStaff && (
               <NavLink
                 to="/admin"

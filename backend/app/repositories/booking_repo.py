@@ -54,3 +54,19 @@ class BookingRepository:
             return None
         doc = await self.collection.find_one({"_id": ObjectId(booking_id)})
         return self._serialize(doc)
+
+    async def list_by_user(self, user_id: str) -> list[dict]:
+        cursor = self.collection.find({"user_id": user_id}).sort(
+            [("created_at", -1), ("_id", -1)]
+        )
+        return [self._serialize(doc) async for doc in cursor]
+
+    async def update_status(self, booking_id: str, new_status: str) -> dict | None:
+        if not ObjectId.is_valid(booking_id):
+            return None
+        await self.collection.update_one(
+            {"_id": ObjectId(booking_id)},
+            {"$set": {"status": new_status}},
+        )
+        doc = await self.collection.find_one({"_id": ObjectId(booking_id)})
+        return self._serialize(doc)

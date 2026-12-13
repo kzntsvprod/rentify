@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { Calendar, ShieldAlert, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { calculateRentalSummary, getTodayIso } from '../utils/datePrice';
 
 const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, onSuccess }) => {
   const { user } = useAuth();
+  const toast = useToast();
   const today = getTodayIso();
 
   const [startDate, setStartDate] = useState(initialStartDate || today);
@@ -28,9 +30,11 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
     error: validationError,
   } = calculateRentalSummary(equipment.daily_price, startDate, endDate);
 
+  const isSubmitDisabled = submitting || Boolean(validationError) || days <= 0;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!user || validationError || days <= 0) return;
+    if (!user || isSubmitDisabled) return;
 
     setSubmitting(true);
     setApiError('');
@@ -44,11 +48,25 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
           endDate,
         }),
       });
+
+      const finalPrice = createdBooking?.total_price ?? totalPrice;
+      toast.success(
+        `«${equipment.name}» заброньовано на ${startDate} — ${endDate} (${finalPrice} ₴).`,
+        'Бронювання оформлено',
+      );
       onSuccess(createdBooking);
     } catch (err) {
-      setApiError(
-        err.message || 'Не вдалося забронювати девайс на ці дати. Спробуйте інший період.',
-      );
+      if (err.status === 409) {
+        const conflictMsg =
+          err.message || 'Обраний девайс уже заброньований на ці дати. Спробуйте інший період.';
+        setApiError(conflictMsg);
+        toast.error(conflictMsg, 'Конфлікт дат (409)');
+      } else {
+        const fallbackMsg =
+          err.message || 'Не вдалося забронювати девайс на ці дати. Спробуйте інший період.';
+        setApiError(fallbackMsg);
+        toast.error(fallbackMsg, 'Помилка бронювання');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -81,7 +99,7 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
           <button
             type="button"
             onClick={onClose}
-            className="cursor-pointer rounded-sm border border-white/10 bg-white/[0.03] p-2 text-slate-400 transition hover:border-white/30 hover:text-white"
+            className="cursor-pointer rounded-sm border border-white/10 bg-white/3 p-2 text-slate-400 transition hover:border-white/30 hover:text-white"
             aria-label="Закрити"
           >
             <X className="h-4 w-4" />
@@ -108,7 +126,7 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
                   }
                   setApiError('');
                 }}
-                className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition [color-scheme:dark] focus:border-[#B8FF29]"
+                className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition scheme-dark focus:border-[#B8FF29]"
               />
             </label>
 
@@ -126,7 +144,7 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
                   setEndDate(e.target.value);
                   setApiError('');
                 }}
-                className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition [color-scheme:dark] focus:border-[#B8FF29]"
+                className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition scheme-dark focus:border-[#B8FF29]"
               />
             </label>
           </div>
@@ -174,14 +192,18 @@ const BookingModal = ({ equipment, initialStartDate, initialEndDate, onClose, on
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 cursor-pointer rounded-sm border border-white/15 bg-white/[0.03] py-3 text-xs font-bold uppercase tracking-[0.16em] text-slate-300 transition hover:border-white/30 hover:text-white"
+                className="flex-1 cursor-pointer rounded-sm border border-white/15 bg-white/3 py-3 text-xs font-bold uppercase tracking-[0.16em] text-slate-300 transition hover:border-white/30 hover:text-white"
               >
                 Скасувати
               </button>
               <button
                 type="submit"
-                disabled={submitting || Boolean(validationError) || days <= 0}
-                className="flex-1 cursor-pointer rounded-sm bg-[#B8FF29] py-3 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_24px_rgba(184,255,41,0.3)] transition hover:bg-[#c8ff57] disabled:cursor-not-allowed disabled:opacity-45"
+                disabled={isSubmitDisabled}
+                className={`flex-1 rounded-sm py-3 text-xs font-extrabold uppercase tracking-[0.18em] transition ${
+                  isSubmitDisabled
+                    ? 'cursor-not-allowed bg-[#B8FF29]/45 text-[#080910]/70'
+                    : 'cursor-pointer bg-[#B8FF29] text-[#080910] shadow-[0_0_24px_rgba(184,255,41,0.3)] hover:bg-[#c8ff57]'
+                }`}
               >
                 {submitting ? 'Бронюємо...' : 'Підтвердити'}
               </button>
