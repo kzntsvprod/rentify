@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from ..database import get_database
 from ..repositories.user_repo import UserRepository
 from ..services.auth_service import AuthService
@@ -30,17 +30,25 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 
 @router.get("/users", response_model=list[UserOut])
 async def list_users(
+    search: str | None = Query(
+        default=None,
+        description="Пошук користувача за ім'ям або email",
+    ),
     _: dict = Depends(require_roles(UserRole.ADMIN)),
     service: AuthService = Depends(get_auth_service),
 ):
-    return await service.list_users()
+    return await service.list_users(search=search)
 
 
 @router.patch("/users/{user_id}/role", response_model=UserOut)
 async def update_user_role(
     user_id: str,
     payload: RoleUpdate,
-    _: dict = Depends(require_roles(UserRole.ADMIN)),
+    current_admin: dict = Depends(require_roles(UserRole.ADMIN)),
     service: AuthService = Depends(get_auth_service),
 ):
-    return await service.change_role(user_id, payload.role)
+    return await service.change_role(
+        user_id=user_id,
+        new_role=payload.role,
+        current_admin=current_admin,
+    )

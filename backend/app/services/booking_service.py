@@ -5,9 +5,9 @@ from fastapi import HTTPException, status
 
 from ..repositories.booking_repo import BookingRepository
 from ..repositories.equipment_repo import EquipmentRepository
-from ..schemas.booking import BookingCreate
+from ..schemas.booking import BookingComplete, BookingCreate
 from ..schemas.enums import BookingStatus, EquipmentStatus
-from .date_utils import calculate_total_price, validate_date_range, parse_date
+from .date_utils import calculate_total_price, parse_date, validate_date_range
 
 _equipment_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
@@ -21,7 +21,13 @@ class BookingService:
         self.booking_repo = booking_repo
         self.equipment_repo = equipment_repo
 
-    async def create_booking(self, user_id: str, payload: BookingCreate) -> dict:
+    async def create_booking(
+        self,
+        user_id: str,
+        payload: BookingCreate,
+        user_full_name: str | None = None,
+        user_email: str | None = None,
+    ) -> dict:
         if payload.start_date < date.today():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -73,19 +79,23 @@ class BookingService:
 
             booking_doc = {
                 "user_id": user_id,
+                "user_full_name": user_full_name,
+                "user_email": user_email,
                 "equipment_id": payload.equipment_id,
                 "equipment_name": equipment["name"],
                 "start_date": start_iso,
                 "end_date": end_iso,
                 "total_price": total_price,
                 "status": BookingStatus.ACTIVE.value,
+                "issued_at": None,
                 "actual_return_date": None,
                 "created_at": datetime.now(timezone.utc),
             }
             return await self.booking_repo.create(booking_doc)
 
     async def list_user_bookings(self, user_id: str) -> list[dict]:
-        return await self.booking_repo.list_by_user(user_id)
+        bookings = await self.booking_repo.list_by_user(user_id)
+        return await self.booking_repo.enrich_with_users(bookings)
 
     async def cancel_booking(self, booking_id: str, current_user: dict) -> dict:
         booking = await self.booking_repo.find_by_id(booking_id)
@@ -109,6 +119,12 @@ class BookingService:
                 detail="Скасувати можна лише активне бронювання",
             )
 
+        if booking.get("issued_at") is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Неможливо скасувати бронювання, техніку за яким уже видано",
+            )
+
         booking_start = parse_date(booking["start_date"])
         if booking_start <= date.today():
             raise HTTPException(
@@ -121,4 +137,130 @@ class BookingService:
             updated = await self.booking_repo.update_status(
                 booking_id, BookingStatus.CANCELLED.value
             )
-            return updated
+            enriched = await self.booking_repo.enrich_with_users([updated])
+            return enriched[0]
+
+    # --- Методи Менеджера (День 9) ---
+
+    async def search_active_bookings(self, search: str | None = None) -> list[dict]:
+        active_bookings = await self.booking_repo.list_active()
+        enriched = await self.booking_repo.enrich_with_users(active_bookings)
+
+        if not search or not search.strip():
+            return enriched
+
+        raw_query = search.strip().lower()
+        id_query = raw_query.lstrip("#")
+
+        result: list[dict] = []
+        for booking in enriched:
+            booking_id = str(booking.get("id", "")).lower()
+            full_name = str(booking.get("user_full_name") or "").lower()
+            email = str(booking.get("user_email") or "").lower()
+
+            matches_order_id = bool(id_query) and (
+                booking_id == id_query or booking_id.endswith(id_query)
+            )
+            matches_client = raw_query in full_name or raw_query in email
+
+            if matches_order_id or matches_client:
+                result.append(booking)
+
+        return result
+
+    async def issue_equipment(self, booking_id: str) -> dict:
+        booking = await self.booking_repo.find_by_id(booking_id)
+        if not booking:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Бронювання не знайдено",
+            )
+
+        if booking["status"] != BookingStatus.ACTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Видати техніку можна лише за активним бронюванням",
+            )
+
+        if booking.get("issued_at") is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Техніку за цим замовленням уже видано клієнту",
+            )
+
+        if parse_date(booking["end_date"]) < date.today():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Термін дії цього бронювання вже минув",
+            )
+
+        equipment_id = str(booking["equipment_id"])
+        lock = _equipment_locks[equipment_id]
+        async with lock:
+            equipment = await self.equipment_repo.find_by_id(equipment_id)
+            if not equipment:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Прив'язане обладнання не знайдено",
+                )
+
+            if equipment["status"] == EquipmentStatus.MAINTENANCE.value:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Обладнання на технічному обслуговуванні — видача неможлива",
+                )
+
+            await self.equipment_repo.update(
+                equipment_id,
+                {"status": EquipmentStatus.RENTED.value},
+            )
+            updated = await self.booking_repo.mark_issued(
+                booking_id,
+                issued_at=datetime.now(timezone.utc),
+            )
+            enriched = await self.booking_repo.enrich_with_users([updated])
+            return enriched[0]
+
+    async def complete_booking(self, booking_id: str, payload: BookingComplete) -> dict:
+        if payload.equipment_status not in (
+            EquipmentStatus.AVAILABLE,
+            EquipmentStatus.MAINTENANCE,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Після повернення техніка може отримати лише статус AVAILABLE або MAINTENANCE",
+            )
+
+        booking = await self.booking_repo.find_by_id(booking_id)
+        if not booking:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Бронювання не знайдено",
+            )
+
+        if booking["status"] != BookingStatus.ACTIVE.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Закрити можна лише активне бронювання",
+            )
+
+        equipment_id = str(booking["equipment_id"])
+        lock = _equipment_locks[equipment_id]
+        async with lock:
+            equipment = await self.equipment_repo.find_by_id(equipment_id)
+            if not equipment:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Прив'язане обладнання не знайдено",
+                )
+
+            await self.equipment_repo.update(
+                equipment_id,
+                {"status": payload.equipment_status.value},
+            )
+            updated = await self.booking_repo.complete_booking(
+                booking_id,
+                actual_return_date_iso=payload.actual_return_date.isoformat(),
+            )
+            enriched = await self.booking_repo.enrich_with_users([updated])
+            return enriched[0]

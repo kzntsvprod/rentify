@@ -1,8 +1,9 @@
+from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from ..repositories.user_repo import UserRepository
 from ..schemas.enums import UserRole
-from ..schemas.user import UserRegister, UserLogin
-from ..security import hash_password, verify_password, create_access_token
+from ..schemas.user import UserLogin, UserRegister
+from ..security import create_access_token, hash_password, verify_password
 
 
 class AuthService:
@@ -16,6 +17,7 @@ class AuthService:
             "email": user["email"],
             "full_name": user["full_name"],
             "role": user["role"],
+            "created_at": user.get("created_at"),
         }
 
     async def register(self, payload: UserRegister) -> dict:
@@ -31,15 +33,20 @@ class AuthService:
 
         user = await self.user_repo.create(
             {
-                "email": payload.email.lower(),
+                "email": payload.email.strip().lower(),
                 "full_name": payload.full_name.strip(),
                 "password_hash": hash_password(payload.password),
                 "role": role,
+                "created_at": datetime.now(timezone.utc),
             }
         )
 
         token = create_access_token(user["id"], user["role"])
-        return {"access_token": token, "token_type": "bearer", "user": self._public_user(user)}
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": self._public_user(user),
+        }
 
     async def login(self, payload: UserLogin) -> dict:
         user = await self.user_repo.find_by_email(payload.email)
@@ -50,17 +57,54 @@ class AuthService:
             )
 
         token = create_access_token(user["id"], user["role"])
-        return {"access_token": token, "token_type": "bearer", "user": self._public_user(user)}
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": self._public_user(user),
+        }
 
-    async def list_users(self) -> list[dict]:
+    async def list_users(self, search: str | None = None) -> list[dict]:
         users = await self.user_repo.list_all()
+        if search and search.strip():
+            query = search.strip().lower()
+            users = [
+                u
+                for u in users
+                if query in u["full_name"].lower() or query in u["email"].lower()
+            ]
         return [self._public_user(u) for u in users]
 
-    async def change_role(self, user_id: str, new_role: UserRole) -> dict:
-        updated = await self.user_repo.update_role(user_id, new_role.value)
-        if not updated:
+    async def change_role(
+        self,
+        user_id: str,
+        new_role: UserRole,
+        current_admin: dict,
+    ) -> dict:
+        admin_id = str(current_admin.get("id") or current_admin.get("_id"))
+        if user_id == admin_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ви не можете змінити власну роль адміністратора",
+            )
+
+        if new_role not in (UserRole.CLIENT, UserRole.MANAGER):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Дозволено призначати лише ролі CLIENT або MANAGER",
+            )
+
+        target_user = await self.user_repo.find_by_id(user_id)
+        if not target_user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Користувача не знайдено",
             )
+
+        if target_user["role"] == UserRole.ADMIN.value:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Неможливо змінити роль іншого адміністратора",
+            )
+
+        updated = await self.user_repo.update_role(user_id, new_role.value)
         return self._public_user(updated)
