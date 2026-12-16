@@ -6,10 +6,11 @@ import { ToastProvider } from './context/ToastContext';
 import AdminPage from './pages/AdminPage';
 import CatalogPage from './pages/CatalogPage';
 import LoginPage from './pages/LoginPage';
+import ManagerPage from './pages/ManagerPage';
 import MyBookingsPage from './pages/MyBookingsPage';
 import RegisterPage from './pages/RegisterPage';
 
-const StaffRoute = ({ children }) => {
+const RoleRoute = ({ allowedRoles, children }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
@@ -20,7 +21,7 @@ const StaffRoute = ({ children }) => {
     );
   }
 
-  if (!user || (user.role !== 'ADMIN' && user.role !== 'MANAGER')) {
+  if (!user || !allowedRoles.includes(user.role)) {
     return <Navigate to="/" replace />;
   }
 
@@ -58,11 +59,19 @@ const AppLayout = () => {
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/my-bookings" element={<MyBookingsPage />} />
           <Route
+            path="/manager"
+            element={
+              <RoleRoute allowedRoles={['MANAGER', 'ADMIN']}>
+                <ManagerPage />
+              </RoleRoute>
+            }
+          />
+          <Route
             path="/admin"
             element={
-              <StaffRoute>
+              <RoleRoute allowedRoles={['ADMIN']}>
                 <AdminPage />
-              </StaffRoute>
+              </RoleRoute>
             }
           />
           <Route path="*" element={<Navigate to="/" replace />} />

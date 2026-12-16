@@ -11,6 +11,7 @@ const Navbar = () => {
   const [isCatalogActive, setIsCatalogActive] = useState(false);
 
   const isStaff = user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+  const isAdmin = user?.role === 'ADMIN';
 
   useEffect(() => {
     if (location.pathname !== '/') {
@@ -65,14 +66,19 @@ const Navbar = () => {
   };
 
   const navClass = ({ isActive }) =>
-    `text-xs font-semibold uppercase tracking-[0.18em] transition ${
+    `whitespace-nowrap text-xs font-semibold uppercase tracking-[0.18em] transition ${
       isActive ? 'text-[#B8FF29]' : 'text-slate-400 hover:text-white'
+    }`;
+
+  const mobileNavClass = ({ isActive }) =>
+    `py-2 text-xs font-bold uppercase tracking-[0.18em] ${
+      isActive ? 'text-[#B8FF29]' : 'text-slate-200'
     }`;
 
   return (
     <header className="fixed inset-x-0 top-0 z-40 border-b border-white/10 bg-[#080910]/85 backdrop-blur-xl">
       <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center gap-10">
+        <div className="flex items-center gap-6 md:gap-10">
           <Link to="/" onClick={handleBrandClick} className="group flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-gradient-to-br from-cyan-400 via-violet-500 to-fuchsia-500 p-[1px] shadow-[0_0_20px_rgba(139,92,246,0.45)] transition duration-300 group-hover:scale-105">
               <span className="flex h-full w-full items-center justify-center rounded-sm bg-[#0B0D18] font-display text-lg font-extrabold tracking-wider text-[#B8FF29]">
@@ -84,11 +90,11 @@ const Navbar = () => {
             </span>
           </Link>
 
-          <nav className="hidden items-center gap-7 sm:flex">
+          <nav className="hidden items-center gap-5 md:flex lg:gap-7">
             <Link
               to="/#equipment-grid"
               onClick={handleCatalogClick}
-              className={`text-xs font-semibold uppercase tracking-[0.18em] transition ${
+              className={`whitespace-nowrap text-xs font-semibold uppercase tracking-[0.18em] transition ${
                 isCatalogActive ? 'text-[#B8FF29]' : 'text-slate-400 hover:text-white'
               }`}
             >
@@ -100,6 +106,11 @@ const Navbar = () => {
               </NavLink>
             )}
             {isStaff && (
+              <NavLink to="/manager" className={navClass}>
+                Менеджер
+              </NavLink>
+            )}
+            {isAdmin && (
               <NavLink to="/admin" className={navClass}>
                 Управління
               </NavLink>
@@ -107,7 +118,7 @@ const Navbar = () => {
           </nav>
         </div>
 
-        <div className="hidden items-center gap-3 sm:flex">
+        <div className="hidden items-center gap-3 md:flex">
           {user ? (
             <>
               <div className="border-r border-white/10 pr-4 text-right">
@@ -146,7 +157,7 @@ const Navbar = () => {
         <button
           type="button"
           onClick={() => setMobileMenuOpen((prev) => !prev)}
-          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm border border-white/15 bg-white/5 text-white sm:hidden"
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-sm border border-white/15 bg-white/5 text-white md:hidden"
           aria-label="Меню"
         >
           {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -154,7 +165,7 @@ const Navbar = () => {
       </div>
 
       {mobileMenuOpen && (
-        <div className="border-t border-white/10 bg-[#0B0D18] px-4 py-4 sm:hidden">
+        <div className="border-t border-white/10 bg-[#0B0D18] px-4 py-4 md:hidden">
           <div className="flex flex-col gap-3">
             <Link
               to="/#equipment-grid"
@@ -166,28 +177,17 @@ const Navbar = () => {
               Каталог
             </Link>
             {user && (
-              <NavLink
-                to="/my-bookings"
-                onClick={closeMenu}
-                className={({ isActive }) =>
-                  `py-2 text-xs font-bold uppercase tracking-[0.18em] ${
-                    isActive ? 'text-[#B8FF29]' : 'text-slate-200'
-                  }`
-                }
-              >
+              <NavLink to="/my-bookings" onClick={closeMenu} className={mobileNavClass}>
                 Мої бронювання
               </NavLink>
             )}
             {isStaff && (
-              <NavLink
-                to="/admin"
-                onClick={closeMenu}
-                className={({ isActive }) =>
-                  `py-2 text-xs font-bold uppercase tracking-[0.18em] ${
-                    isActive ? 'text-[#B8FF29]' : 'text-slate-200'
-                  }`
-                }
-              >
+              <NavLink to="/manager" onClick={closeMenu} className={mobileNavClass}>
+                Менеджер
+              </NavLink>
+            )}
+            {isAdmin && (
+              <NavLink to="/admin" onClick={closeMenu} className={mobileNavClass}>
                 Управління
               </NavLink>
             )}
