@@ -72,17 +72,24 @@ async def cancel_booking(
 @router.patch("/{booking_id}/issue", response_model=BookingOut)
 async def issue_booking_equipment(
     booking_id: str,
-    _: dict = Depends(require_staff),
+    current_user: dict = Depends(require_staff),
     service: BookingService = Depends(get_booking_service),
 ):
-    return await service.issue_equipment(booking_id=booking_id)
+    return await service.issue_equipment(
+        booking_id=booking_id,
+        current_user=current_user,
+    )
 
 
 @router.patch("/{booking_id}/complete", response_model=BookingOut)
 async def complete_booking_return(
     booking_id: str,
     payload: BookingComplete = BookingComplete(),
-    _: dict = Depends(require_staff),
+    current_user: dict = Depends(require_staff),
     service: BookingService = Depends(get_booking_service),
 ):
-    return await service.complete_booking(booking_id=booking_id, payload=payload)
+    return await service.complete_booking(
+        booking_id=booking_id,
+        payload=payload,
+        current_user=current_user,
+    )

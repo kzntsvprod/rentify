@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   ClipboardCheck,
+  Lock,
   PackageCheck,
   RefreshCw,
   Search,
@@ -9,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 
 const getTodayIso = () => new Date().toISOString().split('T')[0];
 
@@ -26,6 +29,9 @@ const formatPrice = (value) => {
 };
 
 const ManagerPage = () => {
+  const { user } = useAuth();
+  const currentUserId = user?.id || user?._id;
+
   const [bookings, setBookings] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -38,6 +44,13 @@ const ManagerPage = () => {
   const [returnDate, setReturnDate] = useState(getTodayIso());
   const [returnCondition, setReturnCondition] = useState('');
   const [completing, setCompleting] = useState(false);
+
+  const isBookingSelfBlocked = (booking) =>
+    Boolean(
+      user?.role === 'MANAGER' &&
+      currentUserId &&
+      String(booking.user_id) === String(currentUserId),
+    );
 
   const loadBookings = useCallback(async (query = '') => {
     setLoading(true);
@@ -70,11 +83,19 @@ const ManagerPage = () => {
         setReturnTarget(null);
       }
     };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [returnTarget, completing]);
 
   const handleIssue = async (booking) => {
+    if (isBookingSelfBlocked(booking)) return;
+
     setErrorMsg('');
     setSuccessMsg('');
     setIssuingId(booking.id);
@@ -95,6 +116,8 @@ const ManagerPage = () => {
   };
 
   const openReturnModal = (booking) => {
+    if (isBookingSelfBlocked(booking)) return;
+
     setErrorMsg('');
     setReturnTarget(booking);
     setReturnDate(getTodayIso());
@@ -249,6 +272,11 @@ const ManagerPage = () => {
               <tbody className="divide-y divide-white/10">
                 {bookings.map((booking) => {
                   const isIssued = Boolean(booking.issued_at);
+                  const isOwnBooking = Boolean(
+                    currentUserId && String(booking.user_id) === String(currentUserId),
+                  );
+                  const isSelfBlocked = user?.role === 'MANAGER' && isOwnBooking;
+
                   return (
                     <tr key={booking.id} className="transition hover:bg-white/[0.025]">
                       <td className="px-5 py-4 align-middle">
@@ -261,8 +289,13 @@ const ManagerPage = () => {
                       </td>
 
                       <td className="px-5 py-4 align-middle">
-                        <div className="font-medium text-slate-100">
-                          {booking.user_full_name || 'Клієнт'}
+                        <div className="flex items-center gap-2 font-medium text-slate-100">
+                          <span>{booking.user_full_name || 'Клієнт'}</span>
+                          {isOwnBooking && (
+                            <span className="rounded-sm border border-[#B8FF29]/30 bg-[#B8FF29]/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#B8FF29]">
+                              Ви
+                            </span>
+                          )}
                         </div>
                         <div className="mt-0.5 text-xs text-slate-400">
                           {booking.user_email || booking.user_id}
@@ -294,30 +327,42 @@ const ManagerPage = () => {
 
                       <td className="px-5 py-4 align-middle whitespace-nowrap">
                         <div className="flex items-center justify-end gap-2">
-                          {!isIssued && (
-                            <button
-                              type="button"
-                              disabled={issuingId === booking.id}
-                              onClick={() => handleIssue(booking)}
-                              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-cyan-400/45 bg-cyan-400/15 px-3.5 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-400/25 disabled:opacity-50"
+                          {isSelfBlocked ? (
+                            <span
+                              title="Власне замовлення має обробити інший менеджер або адміністратор"
+                              className="inline-flex h-9 items-center gap-1.5 rounded-sm border border-amber-400/30 bg-amber-400/10 px-3.5 text-[11px] font-bold uppercase tracking-[0.12em] text-amber-200"
                             >
-                              <PackageCheck className="h-3.5 w-3.5 shrink-0" />
-                              {issuingId === booking.id ? 'Видача...' : 'Видати'}
-                            </button>
-                          )}
+                              <Lock className="h-3.5 w-3.5 shrink-0" />
+                              Власне замовлення
+                            </span>
+                          ) : (
+                            <>
+                              {!isIssued && (
+                                <button
+                                  type="button"
+                                  disabled={issuingId === booking.id}
+                                  onClick={() => handleIssue(booking)}
+                                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm border border-cyan-400/45 bg-cyan-400/15 px-3.5 text-[11px] font-bold uppercase tracking-[0.14em] text-cyan-200 transition hover:border-cyan-300 hover:bg-cyan-400/25 disabled:opacity-50"
+                                >
+                                  <PackageCheck className="h-3.5 w-3.5 shrink-0" />
+                                  {issuingId === booking.id ? 'Видача...' : 'Видати'}
+                                </button>
+                              )}
 
-                          <button
-                            type="button"
-                            onClick={() => openReturnModal(booking)}
-                            className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm px-3.5 text-[11px] font-extrabold uppercase tracking-[0.14em] transition ${
-                              isIssued
-                                ? 'bg-[#B8FF29] text-[#080910] shadow-[0_0_16px_rgba(184,255,41,0.25)] hover:bg-[#c8ff57]'
-                                : 'border border-white/15 bg-white/[0.04] text-slate-300 hover:border-[#B8FF29]/50 hover:text-[#B8FF29]'
-                            }`}
-                          >
-                            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
-                            {isIssued ? 'Прийняти повернення' : 'Повернення'}
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => openReturnModal(booking)}
+                                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-sm px-3.5 text-[11px] font-extrabold uppercase tracking-[0.14em] transition ${
+                                  isIssued
+                                    ? 'bg-[#B8FF29] text-[#080910] shadow-[0_0_16px_rgba(184,255,41,0.25)] hover:bg-[#c8ff57]'
+                                    : 'border border-white/15 bg-white/[0.04] text-slate-300 hover:border-[#B8FF29]/50 hover:text-[#B8FF29]'
+                                }`}
+                              >
+                                <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
+                                {isIssued ? 'Прийняти повернення' : 'Повернення'}
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -329,142 +374,144 @@ const ManagerPage = () => {
         </div>
       </div>
 
-      {returnTarget && (
-        <div
-          onClick={closeReturnModal}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#05060B]/80 p-4 backdrop-blur-md"
-        >
+      {returnTarget &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#111322] p-6 shadow-[0_24px_90px_rgba(0,0,0,0.85)] sm:p-7"
+            onClick={closeReturnModal}
+            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#05060B]/80 p-4 backdrop-blur-md"
           >
-            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#B8FF29] via-cyan-400 to-violet-500" />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative my-auto w-full max-w-lg overflow-hidden rounded-2xl border border-white/15 bg-[#111322] p-6 shadow-[0_24px_90px_rgba(0,0,0,0.85)] sm:p-7"
+            >
+              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#B8FF29] via-cyan-400 to-violet-500" />
 
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-                  // Закриття оренди #{returnTarget.id.slice(-6)}
-                </p>
-                <h3 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white">
-                  Прийняти повернення
-                </h3>
-                <p className="mt-1 text-sm text-slate-400">
-                  {returnTarget.equipment_name} —{' '}
-                  {returnTarget.user_full_name || returnTarget.user_email}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={closeReturnModal}
-                aria-label="Закрити"
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm border border-white/15 bg-white/5 text-slate-300 transition hover:border-white/40 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmReturn} className="mt-6 space-y-5">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
-                  Фактична дата повернення
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={returnDate}
-                  onChange={(e) => setReturnDate(e.target.value)}
-                  className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white transition focus:border-[#B8FF29] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
-                  Стан девайса після огляду <span className="text-rose-400">*</span>
-                </span>
-
-                <div className="grid grid-cols-1 gap-3">
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-sm border p-3.5 transition ${
-                      returnCondition === 'AVAILABLE'
-                        ? 'border-[#B8FF29] bg-[#B8FF29]/10'
-                        : 'border-white/15 bg-[#090B14] hover:border-white/30'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="equipmentStatus"
-                      value="AVAILABLE"
-                      checked={returnCondition === 'AVAILABLE'}
-                      onChange={(e) => setReturnCondition(e.target.value)}
-                      className="mt-1 accent-[#B8FF29]"
-                    />
-                    <div>
-                      <div className="flex items-center gap-2 font-bold text-white">
-                        <CheckCircle2 className="h-4 w-4 text-[#B8FF29]" />
-                        Вільно (AVAILABLE)
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
-                        Техніка справна і одразу доступна для нових бронювань
-                      </p>
-                    </div>
-                  </label>
-
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-sm border p-3.5 transition ${
-                      returnCondition === 'MAINTENANCE'
-                        ? 'border-amber-400 bg-amber-400/10'
-                        : 'border-white/15 bg-[#090B14] hover:border-white/30'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="equipmentStatus"
-                      value="MAINTENANCE"
-                      checked={returnCondition === 'MAINTENANCE'}
-                      onChange={(e) => setReturnCondition(e.target.value)}
-                      className="mt-1 accent-amber-400"
-                    />
-                    <div>
-                      <div className="flex items-center gap-2 font-bold text-white">
-                        <Wrench className="h-4 w-4 text-amber-300" />
-                        На обслуговуванні (MAINTENANCE)
-                      </div>
-                      <p className="mt-0.5 text-xs text-slate-400">
-                        Потрібна чистка, діагностика або ремонт — бронювання заблоковане
-                      </p>
-                    </div>
-                  </label>
-                </div>
-
-                {!returnCondition && (
-                  <p className="mt-2 text-xs text-amber-300">
-                    Обов&apos;язково оберіть стан техніки, щоб підтвердити повернення.
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
+                    // Закриття оренди #{returnTarget.id.slice(-6)}
                   </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-4">
+                  <h3 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white">
+                    Прийняти повернення
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-400">
+                    {returnTarget.equipment_name} —{' '}
+                    {returnTarget.user_full_name || returnTarget.user_email}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={closeReturnModal}
-                  disabled={completing}
-                  className="cursor-pointer rounded-sm border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.16em] text-slate-300 transition hover:border-white/40 hover:text-white disabled:opacity-50"
+                  aria-label="Закрити"
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-sm border border-white/15 bg-white/5 text-slate-300 transition hover:border-white/40 hover:text-white"
                 >
-                  Скасувати
-                </button>
-                <button
-                  type="submit"
-                  disabled={!returnCondition || completing}
-                  className="flex cursor-pointer items-center gap-2 rounded-sm bg-[#B8FF29] px-6 py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_24px_rgba(184,255,41,0.3)] transition hover:bg-[#c8ff57] disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <ClipboardCheck className="h-4 w-4" />
-                  {completing ? 'Збереження...' : 'Підтвердити повернення'}
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+
+              <form onSubmit={handleConfirmReturn} className="mt-6 space-y-5">
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+                    Фактична дата повернення
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={returnDate}
+                    onChange={(e) => setReturnDate(e.target.value)}
+                    className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white transition scheme-dark focus:border-[#B8FF29] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+                    Стан девайса після огляду <span className="text-rose-400">*</span>
+                  </span>
+
+                  <div className="grid grid-cols-1 gap-3">
+                    <label
+                      className={`flex cursor-pointer items-start gap-3 rounded-sm border p-3.5 transition ${
+                        returnCondition === 'AVAILABLE'
+                          ? 'border-[#B8FF29] bg-[#B8FF29]/10'
+                          : 'border-white/15 bg-[#090B14] hover:border-white/30'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="equipmentStatus"
+                        value="AVAILABLE"
+                        checked={returnCondition === 'AVAILABLE'}
+                        onChange={(e) => setReturnCondition(e.target.value)}
+                        className="mt-1 accent-[#B8FF29]"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2 font-bold text-white">
+                          <CheckCircle2 className="h-4 w-4 text-[#B8FF29]" />
+                          Вільно (AVAILABLE)
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          Техніка справна і одразу доступна для нових бронювань
+                        </p>
+                      </div>
+                    </label>
+
+                    <label
+                      className={`flex cursor-pointer items-start gap-3 rounded-sm border p-3.5 transition ${
+                        returnCondition === 'MAINTENANCE'
+                          ? 'border-amber-400 bg-amber-400/10'
+                          : 'border-white/15 bg-[#090B14] hover:border-white/30'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="equipmentStatus"
+                        value="MAINTENANCE"
+                        checked={returnCondition === 'MAINTENANCE'}
+                        onChange={(e) => setReturnCondition(e.target.value)}
+                        className="mt-1 accent-amber-400"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2 font-bold text-white">
+                          <Wrench className="h-4 w-4 text-amber-300" />
+                          На обслуговуванні (MAINTENANCE)
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">
+                          Потрібна чистка, діагностика або ремонт — бронювання заблоковане
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {!returnCondition && (
+                    <p className="mt-2 text-xs text-amber-300">
+                      Обов&apos;язково оберіть стан техніки, щоб підтвердити повернення.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 border-t border-white/10 pt-4">
+                  <button
+                    type="button"
+                    onClick={closeReturnModal}
+                    disabled={completing}
+                    className="cursor-pointer rounded-sm border border-white/15 bg-white/5 px-5 py-2.5 text-xs font-bold uppercase tracking-[0.16em] text-slate-300 transition hover:border-white/40 hover:text-white disabled:opacity-50"
+                  >
+                    Скасувати
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!returnCondition || completing}
+                    className="flex cursor-pointer items-center gap-2 rounded-sm bg-[#B8FF29] px-6 py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_24px_rgba(184,255,41,0.3)] transition hover:bg-[#c8ff57] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <ClipboardCheck className="h-4 w-4" />
+                    {completing ? 'Збереження...' : 'Підтвердити повернення'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
