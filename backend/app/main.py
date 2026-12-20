@@ -6,6 +6,7 @@ from .routers.auth import router as auth_router
 from .routers.categories import router as  categories_router
 from .routers.equipment import router as equipment_router
 from .routers.bookings import router as bookings_router
+from .routers.analytics import router as analytics_router
 
 
 @asynccontextmanager
@@ -30,6 +31,7 @@ app.include_router(auth_router)
 app.include_router(categories_router)
 app.include_router(equipment_router)
 app.include_router(bookings_router)
+app.include_router(analytics_router)
 
 
 @app.get("/health")

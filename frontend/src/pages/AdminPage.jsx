@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
+  BarChart3,
   CheckCircle2,
   Layers,
   Pencil,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { StatusBadge } from '../components/CyberVisuals';
+import AnalyticsPanel from '../components/AnalyticsPanel.jsx';
 
 const STATUS_OPTIONS = [
   { value: 'AVAILABLE', label: 'Доступно' },
@@ -442,6 +444,18 @@ const AdminPage = () => {
             <Users className="h-4 w-4" />
             Користувачі та ролі ({users.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('analytics')}
+            className={`flex cursor-pointer items-center gap-2 rounded-sm border px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] transition ${
+              activeTab === 'analytics'
+                ? 'border-[#B8FF29] bg-[#B8FF29] text-[#080910] shadow-[0_0_20px_rgba(184,255,41,0.28)]'
+                : 'border-white/15 bg-[#111322]/90 text-slate-300 hover:border-white/35 hover:text-white'
+            }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+            Аналітика та CSV
+          </button>
         </div>
 
         <Link
@@ -808,6 +822,8 @@ const AdminPage = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'analytics' && <AnalyticsPanel />}
 
       {editingItem && (
         <div
