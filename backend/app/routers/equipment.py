@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, Query, Response, status
 from datetime import date
+from fastapi import APIRouter, Depends, Query, Response, status
+
 from ..database import get_database
+from ..repositories.booking_repo import BookingRepository
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
-from ..repositories.booking_repo import BookingRepository
-from ..services.equipment_service import EquipmentService
 from ..schemas.enums import EquipmentStatus, UserRole
 from ..schemas.equipment import (
     EquipmentCreate,
@@ -12,7 +12,10 @@ from ..schemas.equipment import (
     EquipmentStatusUpdate,
     EquipmentUpdate,
 )
+from ..schemas.recommendation import RankedAlternativeOut
 from ..security import require_roles
+from ..services.equipment_service import EquipmentService
+from ..services.recommendation_service import RecommendationService
 
 router = APIRouter(prefix="/equipment", tags=["Equipment"])
 
@@ -24,6 +27,10 @@ def get_equipment_service() -> EquipmentService:
         CategoryRepository(db),
         BookingRepository(db),
     )
+
+
+def get_recommendation_service() -> RecommendationService:
+    return RecommendationService(get_database())
 
 
 @router.get("", response_model=list[EquipmentOut])
@@ -54,6 +61,22 @@ async def get_equipment(
     service: EquipmentService = Depends(get_equipment_service),
 ):
     return await service.get_equipment(equipment_id)
+
+
+@router.get("/{equipment_id}/alternatives", response_model=list[RankedAlternativeOut])
+async def get_equipment_alternatives(
+    equipment_id: str,
+    start_date: date | None = Query(default=None, description="YYYY-MM-DD"),
+    end_date: date | None = Query(default=None, description="YYYY-MM-DD"),
+    limit: int = Query(default=3, ge=1, le=6),
+    service: RecommendationService = Depends(get_recommendation_service),
+):
+    return await service.get_ranked_alternatives(
+        equipment_id=equipment_id,
+        start_date=start_date.isoformat() if start_date else None,
+        end_date=end_date.isoformat() if end_date else None,
+        limit=limit,
+    )
 
 
 @router.post("", response_model=EquipmentOut, status_code=status.HTTP_201_CREATED)

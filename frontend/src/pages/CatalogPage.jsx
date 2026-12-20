@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, ChevronDown, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ChevronDown, RotateCcw, Sparkles, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
+import AlternativesModal from '../components/AlternativesModal';
 import BookingModal from '../components/BookingModal.jsx';
 import CatalogFilters from '../components/CatalogFilters';
 import { RevealOnScroll } from '../components/ScrollEffects';
@@ -25,7 +26,7 @@ const INITIAL_FILTERS = {
   endDate: '',
 };
 
-const EquipmentCatalogCard = ({ item, onBook }) => {
+const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -34,6 +35,7 @@ const EquipmentCatalogCard = ({ item, onBook }) => {
 
   const showImage = Boolean(item.image_url) && !imgFailed;
   const isMaintenance = item.status === 'MAINTENANCE';
+  const isRented = item.status === 'RENTED';
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-white/10 bg-[#111322]/90 transition duration-300 hover:-translate-y-1.5 hover:border-[#B8FF29]/60 hover:shadow-[0_18px_50px_rgba(139,92,246,0.28)]">
@@ -88,14 +90,41 @@ const EquipmentCatalogCard = ({ item, onBook }) => {
             </span>
           </div>
 
-          <button
-            type="button"
-            disabled={isMaintenance}
-            onClick={() => onBook(item)}
-            className="w-full cursor-pointer rounded-sm bg-[#B8FF29] py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_20px_rgba(184,255,41,0.2)] transition hover:bg-[#c8ff57] hover:shadow-[0_0_28px_rgba(184,255,41,0.45)] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-500 disabled:shadow-none"
-          >
-            {isMaintenance ? 'На обслуговуванні' : 'Забронювати'}
-          </button>
+          {isMaintenance ? (
+            <button
+              type="button"
+              onClick={() => onFindAlternatives(item)}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-sm border border-cyan-400/50 bg-cyan-400/15 py-2.5 text-xs font-extrabold uppercase tracking-[0.16em] text-cyan-200 transition hover:border-[#B8FF29] hover:bg-[#B8FF29]/15 hover:text-[#B8FF29]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Підібрати аналог
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onBook(item)}
+                className="flex-1 cursor-pointer rounded-sm bg-[#B8FF29] py-2.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_20px_rgba(184,255,41,0.2)] transition hover:bg-[#c8ff57] hover:shadow-[0_0_28px_rgba(184,255,41,0.45)]"
+              >
+                Забронювати
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onFindAlternatives(item)}
+                title="Підібрати схожі вільні аналоги"
+                aria-label={`Підібрати аналоги для ${item.name}`}
+                className={`flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm border py-2.5 text-xs font-bold uppercase tracking-[0.14em] transition ${
+                  isRented
+                    ? 'border-cyan-400/50 bg-cyan-400/15 px-3 text-cyan-200 hover:border-[#B8FF29] hover:text-[#B8FF29]'
+                    : 'border-white/15 bg-white/[0.04] px-3 text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200'
+                }`}
+              >
+                <Sparkles className="h-4 w-4" />
+                {isRented && <span>Аналоги</span>}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </article>
@@ -132,14 +161,17 @@ const CatalogPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedEquipment, setSelectedEquipment] = useState(null);
+  const [alternativesTarget, setAlternativesTarget] = useState(null);
   const [bookingBanner, setBookingBanner] = useState('');
 
-  const isStaff = user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+  const isAdmin = user?.role === 'ADMIN';
+  const isManager = user?.role === 'MANAGER';
 
   const hasOnlyOneDate = Boolean(filters.startDate) !== Boolean(filters.endDate);
   const hasInvalidDateOrder = Boolean(
     filters.startDate && filters.endDate && filters.endDate < filters.startDate,
   );
+  const hasValidDateRange = Boolean(filters.startDate && filters.endDate && !hasInvalidDateOrder);
   const dateFilterWarning = hasOnlyOneDate
     ? 'Оберіть обидві дати («Дата з» та «Дата по»), щоб відфільтрувати доступні девайси.'
     : hasInvalidDateOrder
@@ -246,6 +278,11 @@ const CatalogPage = () => {
     fetchFilteredCatalog();
   };
 
+  const handleSelectAlternative = (alt) => {
+    setAlternativesTarget(null);
+    setSelectedEquipment(alt);
+  };
+
   const stats = useMemo(() => {
     const total = allItems.length;
     const available = allItems.filter((i) => i.status === 'AVAILABLE').length;
@@ -306,12 +343,19 @@ const CatalogPage = () => {
                 <ArrowRight className="h-4 w-4" />
               </button>
 
-              {isStaff ? (
+              {isAdmin ? (
                 <Link
                   to="/admin"
                   className="rounded-sm border border-white/20 bg-white/5 px-6 py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition hover:border-cyan-400/60 hover:bg-cyan-400/10"
                 >
                   Панель адміна
+                </Link>
+              ) : isManager ? (
+                <Link
+                  to="/manager"
+                  className="rounded-sm border border-white/20 bg-white/5 px-6 py-3.5 text-xs font-bold uppercase tracking-[0.18em] text-white transition hover:border-cyan-400/60 hover:bg-cyan-400/10"
+                >
+                  Панель менеджера
                 </Link>
               ) : !user ? (
                 <Link
@@ -613,7 +657,11 @@ const CatalogPage = () => {
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filteredEquipment.map((item, idx) => (
               <RevealOnScroll key={item.id} delay={(idx % 3) * 90}>
-                <EquipmentCatalogCard item={item} onBook={setSelectedEquipment} />
+                <EquipmentCatalogCard
+                  item={item}
+                  onBook={setSelectedEquipment}
+                  onFindAlternatives={setAlternativesTarget}
+                />
               </RevealOnScroll>
             ))}
           </div>
@@ -636,6 +684,16 @@ const CatalogPage = () => {
           initialEndDate={filters.endDate}
           onClose={() => setSelectedEquipment(null)}
           onSuccess={handleBookingSuccess}
+        />
+      )}
+
+      {alternativesTarget && (
+        <AlternativesModal
+          targetEquipment={alternativesTarget}
+          startDate={hasValidDateRange ? filters.startDate : ''}
+          endDate={hasValidDateRange ? filters.endDate : ''}
+          onClose={() => setAlternativesTarget(null)}
+          onSelectAlternative={handleSelectAlternative}
         />
       )}
     </div>
