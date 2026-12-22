@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, ChevronDown, RotateCcw, Sparkles, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
@@ -20,20 +20,50 @@ import {
 } from '../components/CyberVisuals';
 
 const INITIAL_FILTERS = {
+  search: '',
+  minPrice: '',
+  maxPrice: '',
   categoryId: '',
   status: '',
   startDate: '',
   endDate: '',
 };
 
+async function fetchInitialSnapshot() {
+  const [equipmentRes, categoriesRes] = await Promise.allSettled([
+    apiRequest('/equipment'),
+    apiRequest('/categories'),
+  ]);
+
+  if (equipmentRes.status === 'rejected') {
+    throw equipmentRes.reason;
+  }
+
+  const equipmentData = equipmentRes.value || [];
+  let categoriesData;
+
+  if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
+    categoriesData = categoriesRes.value;
+  } else {
+    const derivedMap = new Map();
+    equipmentData.forEach((item) => {
+      if (item.category_id && !derivedMap.has(item.category_id)) {
+        derivedMap.set(item.category_id, {
+          id: item.category_id,
+          name: item.category_name || 'Без категорії',
+        });
+      }
+    });
+    categoriesData = Array.from(derivedMap.values());
+  }
+
+  return { equipmentData, categoriesData };
+}
+
 const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedImgUrl, setFailedImgUrl] = useState(null);
 
-  useEffect(() => {
-    setImgFailed(false);
-  }, [item.image_url]);
-
-  const showImage = Boolean(item.image_url) && !imgFailed;
+  const showImage = Boolean(item.image_url) && failedImgUrl !== item.image_url;
   const isMaintenance = item.status === 'MAINTENANCE';
   const isRented = item.status === 'RENTED';
 
@@ -44,7 +74,7 @@ const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
           <img
             src={item.image_url}
             alt={item.name}
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedImgUrl(item.image_url)}
             className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
           />
         ) : (
@@ -154,18 +184,48 @@ const CatalogPage = () => {
   const location = useLocation();
 
   const [allItems, setAllItems] = useState([]);
-  const [filteredEquipment, setFilteredEquipment] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [initialError, setInitialError] = useState('');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState({
+    search: '',
+    minPrice: '',
+    maxPrice: '',
+  });
+
+  const [catalogState, setCatalogState] = useState({
+    key: null,
+    items: [],
+    error: '',
+  });
+
   const [selectedEquipment, setSelectedEquipment] = useState(null);
   const [alternativesTarget, setAlternativesTarget] = useState(null);
   const [bookingBanner, setBookingBanner] = useState('');
 
   const isAdmin = user?.role === 'ADMIN';
   const isManager = user?.role === 'MANAGER';
+
+  useEffect(() => {
+    const nextSearch = String(filters.search ?? '').trim();
+    const nextMinPrice = String(filters.minPrice ?? '').trim();
+    const nextMaxPrice = String(filters.maxPrice ?? '').trim();
+    const delay = !nextSearch && !nextMinPrice && !nextMaxPrice ? 0 : 300;
+
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery((prev) =>
+        prev.search === nextSearch &&
+        prev.minPrice === nextMinPrice &&
+        prev.maxPrice === nextMaxPrice
+          ? prev
+          : { search: nextSearch, minPrice: nextMinPrice, maxPrice: nextMaxPrice },
+      );
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [filters.search, filters.minPrice, filters.maxPrice]);
 
   const hasOnlyOneDate = Boolean(filters.startDate) !== Boolean(filters.endDate);
   const hasInvalidDateOrder = Boolean(
@@ -178,8 +238,34 @@ const CatalogPage = () => {
       ? 'Дата завершення не може бути раніше дати початку.'
       : '';
 
+  const trimmedMinPrice = String(filters.minPrice ?? '').trim();
+  const trimmedMaxPrice = String(filters.maxPrice ?? '').trim();
+  const parsedMinPrice = trimmedMinPrice === '' ? null : Number(trimmedMinPrice);
+  const parsedMaxPrice = trimmedMaxPrice === '' ? null : Number(trimmedMaxPrice);
+
+  const hasNegativePrice =
+    (parsedMinPrice !== null && (!Number.isFinite(parsedMinPrice) || parsedMinPrice < 0)) ||
+    (parsedMaxPrice !== null && (!Number.isFinite(parsedMaxPrice) || parsedMaxPrice < 0));
+  const hasInvalidPriceOrder =
+    parsedMinPrice !== null &&
+    parsedMaxPrice !== null &&
+    !hasNegativePrice &&
+    parsedMaxPrice < parsedMinPrice;
+
+  const priceFilterWarning = hasNegativePrice
+    ? 'Ціна не може бути відʼємною або некоректною.'
+    : hasInvalidPriceOrder
+      ? 'Максимальна ціна («Ціна до») не може бути меншою за мінімальну («Ціна від»).'
+      : '';
+
   const hasActiveFilters = Boolean(
-    filters.categoryId || filters.status || filters.startDate || filters.endDate,
+    String(filters.search ?? '').trim() ||
+    trimmedMinPrice !== '' ||
+    trimmedMaxPrice !== '' ||
+    filters.categoryId ||
+    filters.status ||
+    filters.startDate ||
+    filters.endDate,
   );
 
   useEffect(() => {
@@ -191,78 +277,104 @@ const CatalogPage = () => {
     }
   }, [location.hash, location.key]);
 
-  const fetchInitialData = useCallback(async () => {
-    try {
-      const [equipmentRes, categoriesRes] = await Promise.allSettled([
-        apiRequest('/equipment'),
-        apiRequest('/categories'),
-      ]);
+  useEffect(() => {
+    let active = true;
 
-      if (equipmentRes.status === 'rejected') {
-        throw equipmentRes.reason;
-      }
+    fetchInitialSnapshot()
+      .then(({ equipmentData, categoriesData }) => {
+        if (!active) return;
+        setInitialError('');
+        setAllItems(equipmentData);
+        setCategories(categoriesData);
+      })
+      .catch((err) => {
+        if (active) {
+          setInitialError(err.message || 'Не вдалося завантажити каталог');
+        }
+      });
 
-      const equipmentData = equipmentRes.value || [];
-      setAllItems(equipmentData);
-
-      if (categoriesRes.status === 'fulfilled' && Array.isArray(categoriesRes.value)) {
-        setCategories(categoriesRes.value);
-      } else {
-        const derivedMap = new Map();
-        equipmentData.forEach((item) => {
-          if (item.category_id && !derivedMap.has(item.category_id)) {
-            derivedMap.set(item.category_id, {
-              id: item.category_id,
-              name: item.category_name || 'Без категорії',
-            });
-          }
-        });
-        setCategories(Array.from(derivedMap.values()));
-      }
-    } catch (err) {
-      setError(err.message || 'Не вдалося завантажити каталог');
-    }
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    fetchInitialData();
-  }, [fetchInitialData]);
-
-  const fetchFilteredCatalog = useCallback(async () => {
-    if (hasOnlyOneDate || hasInvalidDateOrder) return;
-
-    setLoading(true);
-    setError('');
-
-    try {
-      const params = new URLSearchParams();
-      if (filters.categoryId) params.append('category_id', filters.categoryId);
-      if (filters.status) params.append('status', filters.status);
-      if (filters.startDate && filters.endDate) {
-        params.append('startDate', filters.startDate);
-        params.append('endDate', filters.endDate);
-      }
-
-      const query = params.toString();
-      const data = await apiRequest(`/equipment${query ? `?${query}` : ''}`);
-      setFilteredEquipment(data || []);
-    } catch (err) {
-      setError(err.message || 'Не вдалося застосувати фільтри');
-    } finally {
-      setLoading(false);
+  const requestParams = useMemo(() => {
+    if (hasOnlyOneDate || hasInvalidDateOrder || hasNegativePrice || hasInvalidPriceOrder) {
+      return null;
     }
+
+    const dMin = debouncedQuery.minPrice === '' ? null : Number(debouncedQuery.minPrice);
+    const dMax = debouncedQuery.maxPrice === '' ? null : Number(debouncedQuery.maxPrice);
+    if (
+      (dMin !== null && (!Number.isFinite(dMin) || dMin < 0)) ||
+      (dMax !== null && (!Number.isFinite(dMax) || dMax < 0)) ||
+      (dMin !== null && dMax !== null && dMax < dMin)
+    ) {
+      return null;
+    }
+
+    const params = new URLSearchParams();
+    if (debouncedQuery.search) params.append('search', debouncedQuery.search);
+    if (dMin !== null) params.append('min_price', String(dMin));
+    if (dMax !== null) params.append('max_price', String(dMax));
+    if (filters.categoryId) params.append('category_id', filters.categoryId);
+    if (filters.status) params.append('status', filters.status);
+    if (filters.startDate && filters.endDate) {
+      params.append('startDate', filters.startDate);
+      params.append('endDate', filters.endDate);
+    }
+
+    const query = params.toString();
+    return {
+      url: `/equipment${query ? `?${query}` : ''}`,
+      key: `${reloadKey}|${query}`,
+    };
   }, [
+    debouncedQuery.search,
+    debouncedQuery.minPrice,
+    debouncedQuery.maxPrice,
     filters.categoryId,
     filters.status,
     filters.startDate,
     filters.endDate,
     hasOnlyOneDate,
     hasInvalidDateOrder,
+    hasNegativePrice,
+    hasInvalidPriceOrder,
+    reloadKey,
   ]);
 
   useEffect(() => {
-    fetchFilteredCatalog();
-  }, [fetchFilteredCatalog]);
+    if (!requestParams) return;
+
+    let active = true;
+
+    apiRequest(requestParams.url)
+      .then((data) => {
+        if (!active) return;
+        setCatalogState({
+          key: requestParams.key,
+          items: data || [],
+          error: '',
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setCatalogState((prev) => ({
+          key: requestParams.key,
+          items: prev.items,
+          error: err.message || 'Не вдалося застосувати фільтри',
+        }));
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [requestParams]);
+
+  const loading = Boolean(requestParams) && catalogState.key !== requestParams.key;
+  const filteredEquipment = catalogState.items;
+  const error = catalogState.error || initialError;
 
   const handleResetFilters = () => {
     setFilters(INITIAL_FILTERS);
@@ -274,8 +386,16 @@ const CatalogPage = () => {
     setBookingBanner(
       `Заброньовано «${bookedName}» на період ${booking.start_date} — ${booking.end_date} (${booking.total_price} ₴).`,
     );
-    fetchInitialData();
-    fetchFilteredCatalog();
+    setReloadKey((prev) => prev + 1);
+    fetchInitialSnapshot()
+      .then(({ equipmentData, categoriesData }) => {
+        setInitialError('');
+        setAllItems(equipmentData);
+        setCategories(categoriesData);
+      })
+      .catch((err) => {
+        setInitialError(err.message || 'Не вдалося завантажити каталог');
+      });
   };
 
   const handleSelectAlternative = (alt) => {
@@ -597,6 +717,7 @@ const CatalogPage = () => {
             onChange={setFilters}
             onReset={handleResetFilters}
             dateWarning={dateFilterWarning}
+            priceWarning={priceFilterWarning}
           />
         </RevealOnScroll>
 
@@ -640,7 +761,7 @@ const CatalogPage = () => {
             <p className="mt-2 text-sm text-slate-400">
               {allItems.length === 0
                 ? 'Додайте першу позицію через панель управління.'
-                : 'Спробуйте змінити категорію, статус або діапазон дат оренди.'}
+                : 'Спробуйте змінити пошуковий запит, діапазон цін, категорію, статус або дати оренди.'}
             </p>
             {hasActiveFilters && (
               <button

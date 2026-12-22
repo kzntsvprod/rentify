@@ -11,8 +11,35 @@ export async function fetchCategories() {
   return res.json();
 }
 
-export async function fetchEquipment({ categoryId, status, startDate, endDate } = {}) {
+export async function fetchEquipment({
+  categoryId,
+  status,
+  search,
+  minPrice,
+  maxPrice,
+  startDate,
+  endDate,
+} = {}) {
   const params = new URLSearchParams();
+  const trimmedSearch = String(search ?? '').trim();
+  const trimmedMinPrice = String(minPrice ?? '').trim();
+  const trimmedMaxPrice = String(maxPrice ?? '').trim();
+
+  if (trimmedSearch) params.append('search', trimmedSearch);
+  if (
+    trimmedMinPrice !== '' &&
+    Number.isFinite(Number(trimmedMinPrice)) &&
+    Number(trimmedMinPrice) >= 0
+  ) {
+    params.append('min_price', trimmedMinPrice);
+  }
+  if (
+    trimmedMaxPrice !== '' &&
+    Number.isFinite(Number(trimmedMaxPrice)) &&
+    Number(trimmedMaxPrice) >= 0
+  ) {
+    params.append('max_price', trimmedMaxPrice);
+  }
   if (categoryId) params.append('category_id', categoryId);
   if (status) params.append('status', status);
   if (startDate && endDate) {

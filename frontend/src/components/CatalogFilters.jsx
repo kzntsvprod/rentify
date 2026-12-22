@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { AlertTriangle, Calendar, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { getTodayIso } from '../utils/datePrice';
 
 const STATUS_OPTIONS = [
@@ -8,11 +8,26 @@ const STATUS_OPTIONS = [
   { value: 'MAINTENANCE', label: 'На обслуговуванні' },
 ];
 
-export default function CatalogFilters({ categories, filters, onChange, onReset, dateWarning }) {
+export default function CatalogFilters({
+  categories,
+  filters,
+  onChange,
+  onReset,
+  dateWarning,
+  priceWarning,
+}) {
   const today = getTodayIso();
 
+  const hasSearch = Boolean(String(filters.search ?? '').trim());
+
   const hasActiveFilters = Boolean(
-    filters.categoryId || filters.status || filters.startDate || filters.endDate,
+    hasSearch ||
+    String(filters.minPrice ?? '').trim() !== '' ||
+    String(filters.maxPrice ?? '').trim() !== '' ||
+    filters.categoryId ||
+    filters.status ||
+    filters.startDate ||
+    filters.endDate,
   );
 
   const handleField = (field) => (e) => {
@@ -34,6 +49,67 @@ export default function CatalogFilters({ categories, filters, onChange, onReset,
             Фільтри активні
           </span>
         )}
+      </div>
+
+      <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <label className="flex flex-col gap-1.5 md:col-span-2">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#B8FF29]">
+            <Search className="h-3 w-3" />
+            Пошук за назвою
+          </span>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <input
+              type="text"
+              value={filters.search}
+              onChange={handleField('search')}
+              placeholder="Наприклад: PlayStation, Meta Quest, DJI..."
+              className="w-full rounded-sm border border-white/15 bg-[#090B14] py-2.5 pl-10 pr-9 text-sm text-white placeholder-slate-500 transition focus:border-[#B8FF29] focus:outline-none"
+            />
+            {hasSearch && (
+              <button
+                type="button"
+                onClick={() => onChange({ ...filters, search: '' })}
+                aria-label="Очистити пошук"
+                className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm text-slate-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+            Ціна від, ₴
+          </span>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            inputMode="decimal"
+            value={filters.minPrice}
+            onChange={handleField('minPrice')}
+            placeholder="0"
+            className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 transition [color-scheme:dark] focus:border-[#B8FF29] focus:outline-none"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+            Ціна до, ₴
+          </span>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            inputMode="decimal"
+            value={filters.maxPrice}
+            onChange={handleField('maxPrice')}
+            placeholder="Без ліміту"
+            className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white placeholder-slate-500 transition [color-scheme:dark] focus:border-[#B8FF29] focus:outline-none"
+          />
+        </label>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
@@ -113,10 +189,20 @@ export default function CatalogFilters({ categories, filters, onChange, onReset,
         </div>
       </div>
 
-      {dateWarning && (
-        <div className="mt-4 flex items-center gap-2 rounded-sm border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-xs font-medium text-amber-300">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>{dateWarning}</span>
+      {(dateWarning || priceWarning) && (
+        <div className="mt-4 space-y-2">
+          {dateWarning && (
+            <div className="flex items-center gap-2 rounded-sm border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-xs font-medium text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{dateWarning}</span>
+            </div>
+          )}
+          {priceWarning && (
+            <div className="flex items-center gap-2 rounded-sm border border-amber-400/40 bg-amber-400/10 px-3.5 py-2.5 text-xs font-medium text-amber-300">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>{priceWarning}</span>
+            </div>
+          )}
         </div>
       )}
     </section>
