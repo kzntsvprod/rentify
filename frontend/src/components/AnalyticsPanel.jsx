@@ -100,10 +100,10 @@ const AnalyticsPanel = () => {
     );
   }
 
-  const maxMonthlyRevenue = Math.max(
-    ...(summary?.revenue_by_month?.map((m) => m.revenue) || [0]),
-    1,
-  );
+  const monthlyData = summary?.revenue_by_month || [];
+  const rawMaxRevenue = Math.max(...monthlyData.map((m) => Number(m.revenue || 0)), 0);
+  const maxMonthlyRevenue = rawMaxRevenue || 1;
+  const hasVariance = monthlyData.some((m) => Number(m.revenue || 0) < rawMaxRevenue);
   const isExporting = Boolean(exportingFormat);
 
   return (
@@ -297,32 +297,47 @@ const AnalyticsPanel = () => {
                 Динаміка виручки
               </h3>
 
-              {summary.revenue_by_month.length === 0 ? (
+              {monthlyData.length === 0 ? (
                 <p className="mt-8 text-center text-xs uppercase tracking-[0.16em] text-slate-500">
                   Немає даних за обраний період
                 </p>
               ) : (
                 <div className="mt-6 space-y-4">
-                  {summary.revenue_by_month.map((item) => {
-                    const widthPct = Math.max(
-                      8,
-                      Math.round((item.revenue / maxMonthlyRevenue) * 100),
-                    );
+                  {monthlyData.map((item) => {
+                    const revenue = Number(item.revenue || 0);
+                    const widthPct =
+                      revenue > 0
+                        ? Math.max(2, Math.round((revenue / maxMonthlyRevenue) * 100))
+                        : 0;
+                    const isPeak = rawMaxRevenue > 0 && hasVariance && revenue === rawMaxRevenue;
+                    const isUniformFill = !hasVariance && revenue > 0;
+
                     return (
                       <div key={item.month}>
-                        <div className="mb-1.5 flex items-center justify-between text-xs">
-                          <span className="font-mono font-semibold text-slate-300">
-                            {item.month}
-                          </span>
-                          <span className="text-slate-400">
-                            <strong className="text-white">{formatMoney(item.revenue)}</strong> (
-                            {item.bookings_count} ор.)
+                        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-slate-300">
+                              {item.month}
+                            </span>
+                            {isPeak && (
+                              <span className="rounded-sm border border-[#B8FF29]/35 bg-[#B8FF29]/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#B8FF29]">
+                                Пік
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-slate-400 tabular-nums">
+                            <strong className={isPeak ? 'text-[#B8FF29]' : 'text-white'}>
+                              {formatMoney(revenue)}
+                            </strong>{' '}
+                            ({item.bookings_count} ор.)
                           </span>
                         </div>
                         <div className="h-2.5 w-full overflow-hidden rounded-sm bg-white/5">
                           <div
                             style={{ width: `${widthPct}%` }}
-                            className="h-full rounded-sm bg-gradient-to-r from-cyan-400 via-[#B8FF29] to-violet-500 transition-all duration-500"
+                            className={`h-full rounded-sm transition-all duration-500 ${
+                              isPeak || isUniformFill ? 'bg-[#B8FF29]' : 'bg-cyan-400/45'
+                            }`}
                           />
                         </div>
                       </div>

@@ -37,18 +37,16 @@ export const STATUS_CONFIG = {
   },
 };
 
-export const StatusBadge = ({ status }) => {
+export const StatusBadge = ({ status, className = '' }) => {
   const meta = STATUS_CONFIG[status] || {
     label: status,
     badge: 'border-white/30 bg-[#080910]/90 text-white',
-    dot: 'bg-white',
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-2 whitespace-nowrap rounded-sm border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] backdrop-blur-md ${meta.badge}`}
+      className={`inline-flex w-44 items-center justify-center whitespace-nowrap rounded-sm border px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] backdrop-blur-md ${meta.badge} ${className}`}
     >
-      <span className={`h-2 w-2 shrink-0 rounded-full ${meta.dot}`} />
       {meta.label}
     </span>
   );
@@ -249,25 +247,6 @@ export const HeroCyberShowcase = () => {
           <circle cx="52" cy="112" r="3" fill="#B8FF29" />
           <circle cx="332" cy="126" r="3" fill="#22D3EE" />
         </svg>
-
-        <div className="animate-float-delayed absolute -left-2 top-6 rounded-sm border border-[#B8FF29]/50 bg-[#0B0D18]/90 px-3 py-1.5 backdrop-blur-md sm:-left-6">
-          <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
-            Статус парку
-          </p>
-          <p className="flex items-center gap-1.5 text-xs font-extrabold uppercase text-[#B8FF29]">
-            <span className="h-2 w-2 animate-ping rounded-full bg-[#B8FF29]" />
-            LIVE ONLINE
-          </p>
-        </div>
-
-        <div className="animate-float-slow absolute -right-2 bottom-6 rounded-sm border border-cyan-400/40 bg-[#0B0D18]/90 px-3 py-1.5 backdrop-blur-md sm:-right-4">
-          <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-slate-400">
-            Видача сетапу
-          </p>
-          <p className="font-display text-lg font-extrabold uppercase leading-tight text-white">
-            ЗА <span className="text-cyan-300">15 ХВ</span>
-          </p>
-        </div>
       </div>
     </div>
   );
@@ -609,88 +588,244 @@ export const FeatureHexRing3D = () => (
   </div>
 );
 
-export const ParkAnalyticsChartVisual = ({ availablePct, rentedPct, maintenancePct }) => (
-  <div className="relative flex h-40 w-full items-center justify-between overflow-hidden rounded-xl border border-white/20 bg-gradient-to-r from-[#22D3EE]/85 via-[#8B5CF6]/90 to-[#F472B6]/85 px-6 sm:h-48 sm:px-10">
-    <div className="animate-shimmer pointer-events-none absolute inset-0 bg-[linear-gradient(110deg,transparent_25%,rgba(255,255,255,0.22)_50%,transparent_75%)] bg-[length:200%_100%]" />
+export const ParkAnalyticsChartVisual = ({
+  availablePct = 0,
+  rentedPct = 0,
+  maintenancePct = 0,
+  availableCount,
+  rentedCount,
+  maintenanceCount,
+  totalCount,
+}) => {
+  const [hoveredKey, setHoveredKey] = useState(null);
 
-    <div className="relative z-10">
-      <h3 className="font-display text-4xl font-extrabold uppercase tracking-wider text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.35)] sm:text-6xl">
-        АНАЛІТИКА ПАРКУ
-      </h3>
+  const hasCounts =
+    typeof availableCount === 'number' &&
+    typeof rentedCount === 'number' &&
+    typeof maintenanceCount === 'number';
+
+  const resolvedTotal = hasCounts
+    ? typeof totalCount === 'number'
+      ? totalCount
+      : availableCount + rentedCount + maintenanceCount
+    : 0;
+
+  const baseSegments = [
+    {
+      key: 'AVAILABLE',
+      label: 'Доступно',
+      shortLabel: 'Доступно',
+      pct: Math.max(0, Number(availablePct) || 0),
+      count: hasCounts ? availableCount : null,
+      rawValue: hasCounts ? Math.max(0, availableCount) : Math.max(0, Number(availablePct) || 0),
+      color: '#B8FF29',
+      glow: 'rgba(184, 255, 41, 0.45)',
+      textClass: 'text-[#B8FF29]',
+      barClass: 'bg-[#B8FF29]',
+    },
+    {
+      key: 'RENTED',
+      label: 'В оренді',
+      shortLabel: 'В оренді',
+      pct: Math.max(0, Number(rentedPct) || 0),
+      count: hasCounts ? rentedCount : null,
+      rawValue: hasCounts ? Math.max(0, rentedCount) : Math.max(0, Number(rentedPct) || 0),
+      color: '#FBBF24',
+      glow: 'rgba(251, 191, 36, 0.45)',
+      textClass: 'text-amber-300',
+      barClass: 'bg-amber-400',
+    },
+    {
+      key: 'MAINTENANCE',
+      label: 'На обслуговуванні',
+      shortLabel: 'Сервіс',
+      pct: Math.max(0, Number(maintenancePct) || 0),
+      count: hasCounts ? maintenanceCount : null,
+      rawValue: hasCounts
+        ? Math.max(0, maintenanceCount)
+        : Math.max(0, Number(maintenancePct) || 0),
+      color: '#E879F9',
+      glow: 'rgba(232, 121, 249, 0.45)',
+      textClass: 'text-fuchsia-300',
+      barClass: 'bg-fuchsia-400',
+    },
+  ];
+
+  const totalWeight = baseSegments.reduce((sum, seg) => sum + seg.rawValue, 0);
+  const isEmpty = totalWeight <= 0;
+  const nonZeroSegments = baseSegments.filter((seg) => seg.rawValue > 0);
+
+  const radius = 80;
+  const circumference = 2 * Math.PI * radius;
+
+  const minRawLen =
+    nonZeroSegments.length > 0
+      ? Math.min(...nonZeroSegments.map((seg) => (seg.rawValue / totalWeight) * circumference))
+      : 0;
+  const gapPx = nonZeroSegments.length > 1 ? Math.min(5, minRawLen * 0.35) : 0;
+
+  const arcs = nonZeroSegments.reduce((acc, seg) => {
+    const prevEnd = acc.length > 0 ? acc[acc.length - 1].rawEnd : 0;
+    const rawLen = (seg.rawValue / totalWeight) * circumference;
+    const dashLen = Math.max(0, rawLen - gapPx);
+    const offset = -(prevEnd + gapPx / 2);
+
+    acc.push({
+      ...seg,
+      rawEnd: prevEnd + rawLen,
+      dashLen,
+      offset,
+    });
+    return acc;
+  }, []);
+
+  const activeSegment = baseSegments.find((seg) => seg.key === hoveredKey) || baseSegments[0];
+
+  return (
+    <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+      <div className="space-y-6 lg:col-span-7">
+        <div className="space-y-2">
+          <h3 className="font-display text-4xl font-extrabold uppercase leading-none tracking-wide text-white sm:text-5xl">
+            Аналітика парку
+          </h3>
+          <p className="max-w-lg text-sm leading-relaxed text-slate-400">
+            Актуальна доступність техніки для бронювання та пропорції девайсів за статусами.
+          </p>
+        </div>
+
+        <div className="space-y-1.5" onMouseLeave={() => setHoveredKey(null)}>
+          {baseSegments.map((seg) => {
+            const isDimmed = hoveredKey !== null && hoveredKey !== seg.key;
+            const isActive = hoveredKey === seg.key;
+            const barWidth = totalWeight > 0 ? (seg.rawValue / totalWeight) * 100 : 0;
+
+            return (
+              <button
+                key={seg.key}
+                type="button"
+                onMouseEnter={() => !isEmpty && setHoveredKey(seg.key)}
+                onFocus={() => !isEmpty && setHoveredKey(seg.key)}
+                onBlur={() => setHoveredKey(null)}
+                className={`group -mx-3 block w-[calc(100%+1.5rem)] rounded-lg px-3 py-2.5 text-left transition duration-200 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/30 ${
+                  isEmpty ? 'cursor-default' : 'cursor-pointer'
+                } ${isActive ? 'bg-white/[0.04]' : !isEmpty ? 'hover:bg-white/[0.03]' : ''} ${
+                  isDimmed ? 'opacity-45' : 'opacity-100'
+                }`}
+              >
+                <div className="flex items-baseline justify-between gap-4">
+                  <span
+                    className={`text-xs font-bold uppercase tracking-[0.16em] transition-colors ${
+                      isActive ? seg.textClass : 'text-slate-200 group-hover:text-white'
+                    }`}
+                  >
+                    {seg.label}
+                  </span>
+
+                  <div className="flex items-baseline gap-3 tabular-nums">
+                    {seg.count !== null && (
+                      <span className="text-xs font-medium text-slate-500">{seg.count} од.</span>
+                    )}
+                    <span
+                      className={`font-display text-2xl font-extrabold leading-none ${seg.textClass}`}
+                    >
+                      {isEmpty ? '0' : seg.pct}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/[0.07]">
+                  <div
+                    style={{ width: `${barWidth}%` }}
+                    className={`h-full rounded-full transition-all duration-700 ${seg.barClass}`}
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex items-center justify-center lg:col-span-5 lg:justify-end">
+        <div
+          className="relative h-52 w-52 shrink-0 sm:h-60 sm:w-60"
+          onMouseLeave={() => setHoveredKey(null)}
+        >
+          <svg
+            viewBox="0 0 220 220"
+            className="h-full w-full -rotate-90 overflow-visible"
+            fill="none"
+            role="img"
+            aria-label={
+              isEmpty
+                ? 'Парк порожній'
+                : `Розподіл парку: доступно ${baseSegments[0].pct}%, в оренді ${baseSegments[1].pct}%, на обслуговуванні ${baseSegments[2].pct}%`
+            }
+          >
+            <circle cx="110" cy="110" r="96" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+            <circle cx="110" cy="110" r={radius} stroke="rgba(255,255,255,0.06)" strokeWidth="12" />
+            <circle cx="110" cy="110" r="64" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+
+            {arcs.map((arc) => {
+              const isDimmed = hoveredKey !== null && hoveredKey !== arc.key;
+              const isActive = hoveredKey === arc.key;
+
+              return (
+                <circle
+                  key={arc.key}
+                  cx="110"
+                  cy="110"
+                  r={radius}
+                  stroke={arc.color}
+                  strokeWidth={isActive ? 16 : 12}
+                  strokeLinecap="butt"
+                  strokeDasharray={`${arc.dashLen} ${circumference}`}
+                  strokeDashoffset={arc.offset}
+                  onMouseEnter={() => setHoveredKey(arc.key)}
+                  className="cursor-pointer"
+                  style={{
+                    opacity: isDimmed ? 0.25 : 1,
+                    filter: isActive ? `drop-shadow(0 0 10px ${arc.glow})` : 'none',
+                    transition:
+                      'stroke-dasharray 650ms cubic-bezier(0.22, 1, 0.36, 1), stroke-dashoffset 650ms cubic-bezier(0.22, 1, 0.36, 1), stroke-width 200ms ease, opacity 200ms ease, filter 200ms ease',
+                  }}
+                />
+              );
+            })}
+          </svg>
+
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+            {isEmpty ? (
+              <>
+                <span className="font-display text-5xl font-extrabold leading-none text-slate-500">
+                  —
+                </span>
+                <span className="mt-2 text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">
+                  Немає даних
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  className={`text-[10px] font-bold uppercase tracking-[0.2em] transition-colors duration-200 ${activeSegment.textClass}`}
+                >
+                  {activeSegment.shortLabel}
+                </span>
+                <span className="mt-1 font-display text-5xl font-extrabold leading-none tracking-tight text-white tabular-nums sm:text-[56px]">
+                  {activeSegment.pct}%
+                </span>
+                {activeSegment.count !== null && (
+                  <span className="mt-1.5 text-[11px] font-medium text-slate-400 tabular-nums">
+                    {activeSegment.count} з {resolvedTotal} од.
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
-
-    <svg
-      viewBox="0 0 220 150"
-      className="relative z-10 hidden h-36 w-52 drop-shadow-[0_14px_24px_rgba(8,9,16,0.45)] sm:block"
-      fill="none"
-    >
-      <defs>
-        <linearGradient
-          id="pieMain"
-          x1="20"
-          y1="20"
-          x2="200"
-          y2="130"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#6D28D9" />
-          <stop offset="100%" stopColor="#3B0764" />
-        </linearGradient>
-        <linearGradient
-          id="pieLime"
-          x1="90"
-          y1="10"
-          x2="180"
-          y2="90"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#B8FF29" />
-          <stop offset="100%" stopColor="#22D3EE" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="110" cy="120" rx="84" ry="22" fill="#080910" fillOpacity="0.35" />
-      <path d="M32 76 V108 A78 28 0 0 0 188 108 V76 Z" fill="url(#pieMain)" />
-      <ellipse
-        cx="110"
-        cy="76"
-        rx="78"
-        ry="28"
-        fill="#7C3AED"
-        stroke="#E9D5FF"
-        strokeOpacity="0.6"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M116 68 L184 52 A78 28 0 0 1 182 88 L116 74 Z"
-        fill="url(#pieLime)"
-        stroke="#FFFFFF"
-        strokeOpacity="0.7"
-        strokeWidth="1.2"
-      />
-      <path d="M184 52 V74 A78 28 0 0 1 182 108 V88 Z" fill="#14B8A6" />
-      <text
-        x="48"
-        y="80"
-        fill="#FFFFFF"
-        fontSize="13"
-        fontWeight="800"
-        fontFamily="Barlow Condensed, sans-serif"
-      >
-        {availablePct}% FREE
-      </text>
-      <text
-        x="128"
-        y="42"
-        fill="#080910"
-        fontSize="11"
-        fontWeight="800"
-        fontFamily="Inter, sans-serif"
-      >
-        {rentedPct}% RENT / {maintenancePct}% SRV
-      </text>
-    </svg>
-  </div>
-);
+  );
+};
 
 const resolveIconType = (name = '', categoryName = '') => {
   const text = `${name} ${categoryName}`.toLowerCase();

@@ -80,11 +80,6 @@ const Navbar = () => {
       <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-6 md:gap-10">
           <Link to="/" onClick={handleBrandClick} className="group flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-sm bg-gradient-to-br from-cyan-400 via-violet-500 to-fuchsia-500 p-[1px] shadow-[0_0_20px_rgba(139,92,246,0.45)] transition duration-300 group-hover:scale-105">
-              <span className="flex h-full w-full items-center justify-center rounded-sm bg-[#0B0D18] font-display text-lg font-extrabold tracking-wider text-[#B8FF29]">
-                RF
-              </span>
-            </span>
             <span className="font-display text-2xl font-extrabold uppercase tracking-[0.12em] text-white">
               RENT<span className="text-[#B8FF29]">IFY</span>
             </span>

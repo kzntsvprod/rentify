@@ -435,11 +435,6 @@ const CatalogPage = () => {
 
         <div className="relative z-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <p className="inline-flex items-center gap-2 rounded-sm border border-[#B8FF29]/30 bg-[#B8FF29]/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#B8FF29]" />
-              Оренда геймінгу, VR та екшн-техніки
-            </p>
-
             <h1 className="mt-4 font-display text-5xl font-extrabold uppercase leading-[1.02] tracking-wide text-white sm:text-7xl">
               Геймінг, VR і дрони{' '}
               <span className="bg-gradient-to-r from-cyan-300 via-violet-400 to-fuchsia-400 bg-clip-text text-transparent">
@@ -511,9 +506,6 @@ const CatalogPage = () => {
 
           <div className="grid grid-cols-1 items-start gap-8 rounded-2xl border border-white/10 bg-[#101222]/65 p-7 backdrop-blur-md md:grid-cols-12 sm:p-10">
             <div className="md:col-span-5">
-              <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-cyan-300">
-                // Геймінг • Стрімінг • Екшн
-              </p>
               <h2 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-wide text-white sm:text-5xl">
                 ІСТОРІЯ RENTIFY
               </h2>
@@ -629,65 +621,56 @@ const CatalogPage = () => {
       </section>
 
       <RevealOnScroll direction="scale">
-        <section className="space-y-6 rounded-2xl border border-white/10 bg-[#101222]/80 p-6 backdrop-blur-xl sm:p-8">
+        <section className="space-y-8 rounded-2xl border border-white/10 bg-[#101222]/80 p-6 backdrop-blur-xl sm:p-10">
           <ParkAnalyticsChartVisual
             availablePct={stats.availablePct}
             rentedPct={stats.rentedPct}
             maintenancePct={stats.maintenancePct}
+            availableCount={stats.available}
+            rentedCount={stats.rented}
+            maintenanceCount={stats.maintenance}
+            totalCount={stats.total}
           />
 
-          <div className="space-y-2.5 pt-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-[0.18em]">
-              <span className="text-[#B8FF29]">● Доступно {stats.availablePct}%</span>
-              <span className="text-violet-300">● В оренді {stats.rentedPct}%</span>
-              <span className="text-fuchsia-300">● На обслуговуванні {stats.maintenancePct}%</span>
-            </div>
-            <div className="flex h-3 w-full overflow-hidden rounded-sm bg-white/10">
-              <div
-                style={{ width: `${stats.availablePct}%` }}
-                className="bg-gradient-to-r from-[#B8FF29] to-cyan-400 transition-all duration-700"
-              />
-              <div
-                style={{ width: `${stats.rentedPct}%` }}
-                className="bg-violet-500 transition-all duration-700"
-              />
-              <div
-                style={{ width: `${stats.maintenancePct}%` }}
-                className="bg-fuchsia-500 transition-all duration-700"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4 pt-2 sm:grid-cols-4">
-            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+          <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-t border-white/10 pt-7 lg:grid-cols-4">
+            <div className="space-y-1">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                 Усього в парку
               </p>
-              <p className="mt-1 font-display text-3xl font-extrabold text-white">
-                {stats.total} ОД.
+              <p className="font-display text-3xl font-extrabold text-white tabular-nums">
+                {stats.total}
+                <span className="ml-1.5 text-sm font-bold uppercase tracking-wider text-slate-500">
+                  од.
+                </span>
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+
+            <div className="space-y-1 lg:border-l lg:border-white/10 lg:pl-8">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                 Готово до видачі
               </p>
-              <p className="mt-1 font-display text-3xl font-extrabold text-[#B8FF29]">
-                {stats.available} ОД.
+              <p className="font-display text-3xl font-extrabold text-[#B8FF29] tabular-nums">
+                {stats.available}
+                <span className="ml-1.5 text-sm font-bold uppercase tracking-wider text-[#B8FF29]/60">
+                  од.
+                </span>
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+
+            <div className="space-y-1 lg:border-l lg:border-white/10 lg:pl-8">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                 Категорій девайсів
               </p>
-              <p className="mt-1 font-display text-3xl font-extrabold text-white">
+              <p className="font-display text-3xl font-extrabold text-white tabular-nums">
                 {categories.length}
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#090B14] p-4">
+
+            <div className="space-y-1 lg:border-l lg:border-white/10 lg:pl-8">
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
                 Старт ціни / доба
               </p>
-              <p className="mt-1 font-display text-3xl font-extrabold text-cyan-300">
+              <p className="font-display text-3xl font-extrabold text-cyan-300 tabular-nums">
                 {stats.minPrice > 0 ? `${stats.minPrice} ₴` : '—'}
               </p>
             </div>

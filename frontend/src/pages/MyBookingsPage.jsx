@@ -160,9 +160,6 @@ const MyBookingsPage = () => {
 
         <div className="relative z-10 flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-              // Особистий кабінет
-            </p>
             <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
               МОЇ БРОНЮВАННЯ
             </h1>

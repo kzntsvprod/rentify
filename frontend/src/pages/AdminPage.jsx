@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -379,11 +378,8 @@ const AdminPage = () => {
       <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#101222]/85 p-6 backdrop-blur-xl sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-violet-600/25 blur-[80px]" />
 
-        <div className="relative z-10 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+        <div className="relative z-10 flex flex-col justify-between gap-6 xl:flex-row xl:items-end">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-              // Центр керування
-            </p>
             <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-wide text-white sm:text-5xl">
               Панель адміністратора
             </h1>
@@ -392,25 +388,33 @@ const AdminPage = () => {
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Позицій</p>
+          <div className="grid shrink-0 grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="min-w-[132px] rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
+              <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                Позицій
+              </p>
               <p className="font-display text-2xl font-extrabold text-white">{equipment.length}</p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Вільні</p>
+            <div className="min-w-[132px] rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
+              <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                Вільні
+              </p>
               <p className="font-display text-2xl font-extrabold text-[#B8FF29]">
                 {availableCount}
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Категорій</p>
+            <div className="min-w-[132px] rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
+              <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                Категорій
+              </p>
               <p className="font-display text-2xl font-extrabold text-cyan-300">
                 {categories.length}
               </p>
             </div>
-            <div className="rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-slate-500">Користувачів</p>
+            <div className="min-w-[132px] rounded-sm border border-white/10 bg-[#0A0C16]/90 px-4 py-3">
+              <p className="whitespace-nowrap text-[10px] uppercase tracking-[0.14em] text-slate-500">
+                Користувачів
+              </p>
               <p className="font-display text-2xl font-extrabold text-violet-300">{users.length}</p>
             </div>
           </div>
@@ -712,7 +716,6 @@ const AdminPage = () => {
           <div className="flex flex-col gap-4 border-b border-white/10 p-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="flex items-center gap-2 font-display text-2xl font-extrabold uppercase tracking-wide text-white">
-                <ShieldCheck className="h-5 w-5 text-[#B8FF29]" />
                 Користувачі та ролі ({filteredUsers.length})
               </h2>
               <p className="mt-1 text-xs text-slate-400">
@@ -792,7 +795,7 @@ const AdminPage = () => {
                         <td className="px-6 py-4 text-slate-300">{u.email}</td>
                         <td className="px-6 py-4">
                           <span
-                            className={`inline-flex rounded-sm border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.14em] ${
+                            className={`inline-flex w-24 items-center justify-center rounded-sm border px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] ${
                               ROLE_BADGE_STYLES[u.role] || ROLE_BADGE_STYLES.CLIENT
                             }`}
                           >
@@ -838,9 +841,6 @@ const AdminPage = () => {
 
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-                  // Редагування позиції #{String(editingItem.id).slice(-4)}
-                </p>
                 <h3 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white">
                   Оновити картку
                 </h3>

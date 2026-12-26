@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertTriangle, Calendar, RotateCcw, Search, X } from 'lucide-react';
 import { getTodayIso } from '../utils/datePrice';
 
 const STATUS_OPTIONS = [
@@ -39,13 +39,8 @@ export default function CatalogFilters({
       <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-cyan-400 via-violet-500 to-[#B8FF29]" />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.22em] text-cyan-300">
-          <SlidersHorizontal className="h-3.5 w-3.5 text-[#B8FF29]" />
-          Фільтрація парку
-        </p>
         {hasActiveFilters && (
           <span className="inline-flex items-center gap-1.5 rounded-sm border border-[#B8FF29]/40 bg-[#B8FF29]/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#B8FF29]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#B8FF29] shadow-[0_0_6px_#B8FF29]" />
             Фільтри активні
           </span>
         )}
@@ -53,7 +48,7 @@ export default function CatalogFilters({
 
       <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         <label className="flex flex-col gap-1.5 md:col-span-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#B8FF29]">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
             <Search className="h-3 w-3" />
             Пошук за назвою
           </span>
@@ -149,7 +144,7 @@ export default function CatalogFilters({
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-cyan-300">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
             <Calendar className="h-3 w-3" />
             Дата з
           </span>
@@ -163,7 +158,7 @@ export default function CatalogFilters({
         </label>
 
         <label className="flex flex-col gap-1.5">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-fuchsia-300">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
             <Calendar className="h-3 w-3" />
             Дата по
           </span>
