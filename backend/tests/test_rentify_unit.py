@@ -63,6 +63,9 @@ class FakeBookingRepo:
         self.created.append(doc)
         return doc
 
+    async def enrich_with_users(self, bookings: list[dict]) -> list[dict]:
+        return bookings
+
 
 class FakeCursor:
     def __init__(self, docs: list[dict]):
@@ -116,7 +119,7 @@ def test_check_free_dates_no_overlap():
 def test_create_booking_success():
     today = date.today()
     start = today + timedelta(days=2)
-    end = today + timedelta(days=4)  # 3 дні включно
+    end = today + timedelta(days=4)
 
     eq_repo = FakeEquipmentRepo(
         {
