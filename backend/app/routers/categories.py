@@ -26,7 +26,7 @@ async def list_categories(
 @router.post("", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)
 async def create_category(
     payload: CategoryCreate,
-    _: dict = Depends(require_roles(UserRole.MANAGER, UserRole.ADMIN)),
+    _: dict = Depends(require_roles(UserRole.ADMIN)),
     service: CategoryService = Depends(get_category_service),
 ):
     return await service.create_category(payload)
@@ -35,7 +35,7 @@ async def create_category(
 @router.delete("/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_category(
     category_id: str,
-    _: dict = Depends(require_roles(UserRole.MANAGER, UserRole.ADMIN)),
+    _: dict = Depends(require_roles(UserRole.ADMIN)),
     service: CategoryService = Depends(get_category_service),
 ):
     await service.delete_category(category_id)
