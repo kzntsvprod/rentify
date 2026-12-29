@@ -1,4 +1,4 @@
-const API_URL = 'http://127.0.0.1:8000';
+const API_URL = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8000';
 
 function getAuthHeaders() {
   const token = localStorage.getItem('token');
@@ -19,6 +19,7 @@ export async function fetchEquipment({
   maxPrice,
   startDate,
   endDate,
+  sortBy,
 } = {}) {
   const params = new URLSearchParams();
   const trimmedSearch = String(search ?? '').trim();
@@ -46,12 +47,52 @@ export async function fetchEquipment({
     params.append('startDate', startDate);
     params.append('endDate', endDate);
   }
+  if (sortBy && sortBy !== 'newest') {
+    params.append('sort_by', sortBy);
+  }
 
   const query = params.toString();
   const res = await fetch(`${API_URL}/equipment${query ? `?${query}` : ''}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Помилка завантаження каталогу');
+  }
+  return res.json();
+}
+
+export async function fetchEquipmentBookedDates(equipmentId) {
+  const res = await fetch(`${API_URL}/equipment/${equipmentId}/booked-dates`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Не вдалося завантажити зайняті дати');
+  }
+  return res.json();
+}
+
+export async function fetchEquipmentById(equipmentId) {
+  const res = await fetch(`${API_URL}/equipment/${equipmentId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Не вдалося завантажити картку девайсу');
+  }
+  return res.json();
+}
+
+export async function fetchEquipmentAlternatives(
+  equipmentId,
+  { startDate, endDate, limit = 5, sortBy = 'match_desc' } = {},
+) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    sort_by: sortBy,
+  });
+  if (startDate) params.set('start_date', startDate);
+  if (endDate) params.set('end_date', endDate);
+
+  const res = await fetch(`${API_URL}/equipment/${equipmentId}/alternatives?${params.toString()}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Не вдалося підібрати альтернативи');
   }
   return res.json();
 }

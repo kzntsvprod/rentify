@@ -1,11 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Calendar, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { calculateRentalSummary, getTodayIso } from '../utils/datePrice';
+import { AvailabilityCalendar, BookedRangesStrip } from './AvailabilityCalendar';
+import {
+  calculateRentalSummary,
+  doesRangeOverlapBooked,
+  findFirstAvailableDate,
+  formatShortDate,
+  getTodayIso,
+} from '../utils/datePrice';
+
+const CONFLICT_ALT_SORT_OPTIONS = [
+  { value: 'match_desc', label: 'За збігом' },
+  { value: 'price_asc', label: 'Дешевші' },
+  { value: 'price_desc', label: 'Дорожчі' },
+  { value: 'popular_desc', label: 'Популярні' },
+];
 
 const BookingModal = ({
   equipment,
@@ -19,9 +33,21 @@ const BookingModal = ({
   const toast = useToast();
   const today = getTodayIso();
 
+  const initialBooked = Array.isArray(equipment?.booked_ranges) ? equipment.booked_ranges : [];
+  const defaultFreeDate = useMemo(
+    () => findFirstAvailableDate(initialBooked, today),
+    [equipment?.id],
+  );
+
   const [activeEquipment, setActiveEquipment] = useState(equipment);
-  const [startDate, setStartDate] = useState(initialStartDate || today);
-  const [endDate, setEndDate] = useState(initialEndDate || initialStartDate || today);
+  const [bookedRanges, setBookedRanges] = useState(initialBooked);
+  const [loadingBooked, setLoadingBooked] = useState(true);
+  const [calendarOpen, setCalendarOpen] = useState(true);
+
+  const [startDate, setStartDate] = useState(initialStartDate || defaultFreeDate);
+  const [endDate, setEndDate] = useState(initialEndDate || initialStartDate || defaultFreeDate);
+  const userTouchedDatesRef = useRef(Boolean(initialStartDate || initialEndDate));
+
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState('');
 
@@ -30,13 +56,44 @@ const BookingModal = ({
   const [loadingAlternatives, setLoadingAlternatives] = useState(false);
   const [alternativesError, setAlternativesError] = useState('');
 
+  const [altSortBy, setAltSortBy] = useState('match_desc');
+
   useEffect(() => {
     setActiveEquipment(equipment);
+    setBookedRanges(Array.isArray(equipment?.booked_ranges) ? equipment.booked_ranges : []);
     setApiError('');
     setHasConflict(false);
     setAlternatives([]);
     setAlternativesError('');
   }, [equipment]);
+
+  useEffect(() => {
+    if (!activeEquipment?.id) return;
+
+    let active = true;
+    setLoadingBooked(true);
+
+    apiRequest(`/equipment/${activeEquipment.id}/booked-dates`)
+      .then((ranges) => {
+        if (!active) return;
+        const list = Array.isArray(ranges) ? ranges : [];
+        setBookedRanges(list);
+
+        if (!userTouchedDatesRef.current) {
+          const nextFree = findFirstAvailableDate(list, today);
+          setStartDate(nextFree);
+          setEndDate(nextFree);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingBooked(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeEquipment?.id, today]);
 
   useEffect(() => {
     const handleEsc = (e) => {
@@ -59,7 +116,12 @@ const BookingModal = ({
     setAlternativesError('');
   };
 
-  const loadAlternativesForConflict = async (equipmentId, fromDate, toDate) => {
+  const loadAlternativesForConflict = async (
+    equipmentId,
+    fromDate,
+    toDate,
+    sortVal = altSortBy,
+  ) => {
     setLoadingAlternatives(true);
     setAlternativesError('');
     try {
@@ -67,6 +129,7 @@ const BookingModal = ({
         start_date: fromDate,
         end_date: toDate,
         limit: '3',
+        sort_by: sortVal,
       });
       const data = await apiRequest(`/equipment/${equipmentId}/alternatives?${params.toString()}`);
       setAlternatives(Array.isArray(data) ? data : []);
@@ -83,13 +146,51 @@ const BookingModal = ({
     onSwitchEquipment?.(alt);
   };
 
+  const handleCalendarChange = (nextStart, nextEnd) => {
+    userTouchedDatesRef.current = true;
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    clearConflictState();
+  };
+
+  const hasLocalBookedConflict = useMemo(
+    () => doesRangeOverlapBooked(startDate, endDate, bookedRanges),
+    [startDate, endDate, bookedRanges],
+  );
+
+  const nearestFreeDate = useMemo(
+    () => findFirstAvailableDate(bookedRanges, today),
+    [bookedRanges, today],
+  );
+
   const {
     days,
     totalPrice,
     error: validationError,
   } = calculateRentalSummary(activeEquipment.daily_price, startDate, endDate);
 
-  const isSubmitDisabled = submitting || Boolean(validationError) || days <= 0;
+  const displayError =
+    validationError ||
+    (hasLocalBookedConflict
+      ? 'Обраний період перетинається із зайнятими датами. Оберіть вільні дні в календарі або перегляньте аналоги.'
+      : '') ||
+    apiError;
+
+  const isSubmitDisabled =
+    submitting || Boolean(validationError) || hasLocalBookedConflict || days <= 0;
+
+  const handleShowAlternativesForBusySelection = () => {
+    if (!startDate || !endDate) return;
+    setHasConflict(true);
+    loadAlternativesForConflict(activeEquipment.id, startDate, endDate);
+  };
+
+  const handleJumpToNearestFree = () => {
+    userTouchedDatesRef.current = true;
+    setStartDate(nearestFreeDate);
+    setEndDate(nearestFreeDate);
+    clearConflictState();
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -112,6 +213,12 @@ const BookingModal = ({
       toast.success(
         `«${activeEquipment.name}» заброньовано на ${startDate} — ${endDate} (${finalPrice} ₴).`,
         'Бронювання оформлено',
+        {
+          action: {
+            label: 'Картка девайсу',
+            to: `/equipment/${activeEquipment.id}`,
+          },
+        },
       );
       onSuccess(createdBooking);
     } catch (err) {
@@ -122,6 +229,9 @@ const BookingModal = ({
         setApiError(conflictMsg);
         setHasConflict(true);
         loadAlternativesForConflict(activeEquipment.id, startDate, endDate);
+        apiRequest(`/equipment/${activeEquipment.id}/booked-dates`)
+          .then((ranges) => setBookedRanges(Array.isArray(ranges) ? ranges : []))
+          .catch(() => {});
       } else {
         const fallbackMsg =
           err.message || 'Не вдалося забронювати девайс на ці дати. Спробуйте інший період.';
@@ -140,7 +250,7 @@ const BookingModal = ({
     >
       <div
         className={`relative my-auto w-full overflow-hidden rounded-2xl border border-white/15 bg-[#101222] p-6 text-white shadow-[0_24px_90px_rgba(0,0,0,0.85)] transition-[max-width] duration-300 ${
-          hasConflict ? 'max-w-3xl' : 'max-w-md'
+          hasConflict ? 'max-w-3xl' : 'max-w-lg'
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -151,9 +261,13 @@ const BookingModal = ({
             <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#B8FF29]">
               Оформлення оренди
             </p>
-            <h2 className="mt-1 font-display text-2xl font-extrabold uppercase tracking-wide text-white">
+            <Link
+              to={`/equipment/${activeEquipment.id}`}
+              onClick={onClose}
+              className="mt-1 inline-flex items-center gap-1.5 font-display text-2xl font-extrabold uppercase tracking-wide text-white transition hover:text-[#B8FF29]"
+            >
               {activeEquipment.name}
-            </h2>
+            </Link>
             <p className="mt-0.5 text-xs text-slate-400">
               {activeEquipment.category_name || 'Обладнання Rentify'}
             </p>
@@ -176,46 +290,73 @@ const BookingModal = ({
             onSubmit={handleSubmit}
             className={`space-y-4 ${hasConflict ? 'md:col-span-6' : ''}`}
           >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-300">
-                  <Calendar className="h-3.5 w-3.5 text-cyan-300" />
-                  Початок
-                </span>
-                <input
-                  type="date"
-                  required
-                  min={today}
-                  value={startDate}
-                  onChange={(e) => {
-                    const nextStart = e.target.value;
-                    setStartDate(nextStart);
-                    if (endDate && nextStart > endDate) {
-                      setEndDate(nextStart);
-                    }
-                    clearConflictState();
-                  }}
-                  className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition scheme-dark focus:border-[#B8FF29]"
-                />
-              </label>
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setCalendarOpen((prev) => !prev)}
+                  className="flex cursor-pointer flex-col items-start gap-1 rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-left transition hover:border-[#B8FF29]/60"
+                >
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                    <Calendar className="h-3 w-3 text-cyan-300" />
+                    Початок
+                  </span>
+                  <span className="text-sm font-semibold text-white tabular-nums">
+                    {startDate ? formatShortDate(startDate, true) : '—'}
+                  </span>
+                </button>
 
-              <label className="flex flex-col gap-1.5">
-                <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-slate-300">
-                  <Calendar className="h-3.5 w-3.5 text-fuchsia-400" />
-                  Завершення
-                </span>
-                <input
-                  type="date"
-                  required
-                  min={startDate || today}
-                  value={endDate}
-                  onChange={(e) => {
-                    setEndDate(e.target.value);
-                    clearConflictState();
-                  }}
-                  className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2.5 text-sm text-white outline-none transition scheme-dark focus:border-[#B8FF29]"
+                <button
+                  type="button"
+                  onClick={() => setCalendarOpen((prev) => !prev)}
+                  className="flex cursor-pointer flex-col items-start gap-1 rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-left transition hover:border-[#B8FF29]/60"
+                >
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                    <Calendar className="h-3 w-3 text-fuchsia-400" />
+                    Завершення
+                  </span>
+                  <span className="text-sm font-semibold text-white tabular-nums">
+                    {endDate ? formatShortDate(endDate, true) : '—'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <BookedRangesStrip
+                  ranges={bookedRanges}
+                  maxVisible={3}
+                  emptyText="Вільний на найближчі дати"
                 />
-              </label>
+
+                <button
+                  type="button"
+                  onClick={() => setCalendarOpen((prev) => !prev)}
+                  className="inline-flex cursor-pointer items-center gap-1 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 transition hover:text-[#B8FF29]"
+                >
+                  {calendarOpen ? (
+                    <>
+                      Сховати
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      Календар
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {calendarOpen && (
+                <AvailabilityCalendar
+                  startDate={startDate}
+                  endDate={endDate}
+                  bookedRanges={bookedRanges}
+                  minDate={today}
+                  loading={loadingBooked}
+                  onChange={handleCalendarChange}
+                />
+              )}
             </div>
 
             <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#090B14] p-4">
@@ -239,10 +380,35 @@ const BookingModal = ({
               </div>
             </div>
 
-            {(validationError || apiError) && (
-              <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                <span>{validationError || apiError}</span>
+            {displayError && (
+              <div className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed text-rose-200">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                  <span>{displayError}</span>
+                </div>
+
+                {hasLocalBookedConflict && (
+                  <div className="flex flex-wrap gap-2 pl-6">
+                    <button
+                      type="button"
+                      onClick={handleJumpToNearestFree}
+                      className="cursor-pointer rounded-sm border border-[#B8FF29]/50 bg-[#B8FF29]/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#B8FF29] transition hover:bg-[#B8FF29] hover:text-[#080910]"
+                    >
+                      Найближча вільна ({formatShortDate(nearestFreeDate)})
+                    </button>
+
+                    {!hasConflict && (
+                      <button
+                        type="button"
+                        onClick={handleShowAlternativesForBusySelection}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-cyan-400/50 bg-cyan-400/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-cyan-200 transition hover:bg-cyan-400/25"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Вільні аналоги
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -284,14 +450,26 @@ const BookingModal = ({
 
           {hasConflict && (
             <div className="flex flex-col rounded-xl border border-cyan-400/25 bg-[#090B14] p-4 md:col-span-6">
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-300">
                   <Sparkles className="h-3.5 w-3.5 text-[#B8FF29]" />
                   Вільні альтернативи
                 </p>
-                <span className="font-mono text-[10px] text-slate-400">
-                  {startDate} — {endDate}
-                </span>
+                <select
+                  value={altSortBy}
+                  onChange={(e) => {
+                    const nextSort = e.target.value;
+                    setAltSortBy(nextSort);
+                    loadAlternativesForConflict(activeEquipment.id, startDate, endDate, nextSort);
+                  }}
+                  className="rounded-sm border border-white/15 bg-[#111322] px-2 py-1 text-[11px] text-white focus:border-[#B8FF29] focus:outline-none"
+                >
+                  {CONFLICT_ALT_SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="mt-3 flex-1">
@@ -317,9 +495,13 @@ const BookingModal = ({
                             <span className="shrink-0 rounded-sm bg-[#B8FF29]/15 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#B8FF29]">
                               {alt.match_score}%
                             </span>
-                            <span className="truncate text-xs font-bold text-white">
+                            <Link
+                              to={`/equipment/${alt.id}?startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`}
+                              onClick={onClose}
+                              className="truncate text-xs font-bold text-white transition hover:text-[#B8FF29]"
+                            >
                               {alt.name}
-                            </span>
+                            </Link>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
                             <span className="font-semibold text-cyan-300">
@@ -337,7 +519,6 @@ const BookingModal = ({
                           className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-[#B8FF29]/50 bg-[#B8FF29]/15 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#B8FF29] transition hover:bg-[#B8FF29] hover:text-[#080910]"
                         >
                           Обрати
-                          <ArrowRight className="h-3 w-3" />
                         </button>
                       </div>
                     ))}

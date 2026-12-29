@@ -29,7 +29,6 @@ class BookingRepository:
         }
 
     async def enrich_with_users(self, bookings: list[dict]) -> list[dict]:
-        """Підтягує ПІБ та email клієнтів з колекції users (зокрема для старих бронювань)."""
         user_ids = [
             ObjectId(b["user_id"])
             for b in bookings
@@ -59,6 +58,21 @@ class BookingRepository:
 
     async def list_active(self) -> list[dict]:
         cursor = self.collection.find({"status": BookingStatus.ACTIVE.value}).sort(
+            [("start_date", 1), ("_id", -1)]
+        )
+        return [self._serialize(doc) async for doc in cursor]
+
+    async def list_active_by_equipment(self, equipment_id: str) -> list[dict]:
+        cursor = self.collection.find(
+            {
+                "equipment_id": equipment_id,
+                "status": BookingStatus.ACTIVE.value,
+            }
+        ).sort([("start_date", 1), ("end_date", 1)])
+        return [self._serialize(doc) async for doc in cursor]
+
+    async def list_all(self) -> list[dict]:
+        cursor = self.collection.find({}).sort(
             [("start_date", 1), ("_id", -1)]
         )
         return [self._serialize(doc) async for doc in cursor]

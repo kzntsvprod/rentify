@@ -42,3 +42,5 @@ class BookingOut(BaseModel):
     issued_at: datetime | None = None
     actual_return_date: str | None = None
     created_at: datetime | None = None
+    can_issue: bool = False
+    issue_block_reason: str | None = None

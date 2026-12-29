@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import { ScrollControls } from './components/ScrollEffects';
@@ -5,6 +6,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import AdminPage from './pages/AdminPage';
 import CatalogPage from './pages/CatalogPage';
+import EquipmentDetailPage from './pages/EquipmentDetailPage';
 import LoginPage from './pages/LoginPage';
 import ManagerPage from './pages/ManagerPage';
 import MyBookingsPage from './pages/MyBookingsPage';
@@ -29,8 +31,13 @@ const RoleRoute = ({ allowedRoles, children }) => {
 };
 
 const AppLayout = () => {
-  const location = useLocation();
-  const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
+  const { pathname, hash } = useLocation();
+  const isAuthPage = pathname === '/login' || pathname === '/register';
+
+  useLayoutEffect(() => {
+    if (hash) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname, hash]);
 
   return (
     <div
@@ -55,6 +62,7 @@ const AppLayout = () => {
       >
         <Routes>
           <Route path="/" element={<CatalogPage />} />
+          <Route path="/equipment/:id" element={<EquipmentDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/my-bookings" element={<MyBookingsPage />} />
@@ -101,11 +109,11 @@ const AppLayout = () => {
 const App = () => {
   return (
     <AuthProvider>
-      <ToastProvider>
-        <BrowserRouter>
+      <BrowserRouter>
+        <ToastProvider>
           <AppLayout />
-        </BrowserRouter>
-      </ToastProvider>
+        </ToastProvider>
+      </BrowserRouter>
     </AuthProvider>
   );
 };

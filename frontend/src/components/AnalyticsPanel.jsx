@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Activity,
+  ArrowUpDown,
   BarChart3,
   ChevronDown,
   Download,
@@ -12,6 +14,22 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiDownload, apiRequest } from '../api/client';
+
+const TOP_SORT_OPTIONS = [
+  { value: 'revenue_desc', label: 'За виручкою ↓' },
+  { value: 'bookings_desc', label: 'За кількістю оренд ↓' },
+  { value: 'price_desc', label: 'Тариф: дорожчі' },
+  { value: 'price_asc', label: 'Тариф: дешевші' },
+  { value: 'name_asc', label: 'За назвою (А → Я)' },
+];
+
+const REVENUE_SORT_OPTIONS = [
+  { value: 'month_asc', label: 'Хронологічно (старі → нові)' },
+  { value: 'month_desc', label: 'Спочатку нові місяці' },
+  { value: 'revenue_desc', label: 'Виручка: спадання' },
+  { value: 'revenue_asc', label: 'Виручка: зростання' },
+  { value: 'bookings_desc', label: 'За кількістю оренд ↓' },
+];
 
 const formatMoney = (value) =>
   `${Number(value || 0).toLocaleString('uk-UA', { maximumFractionDigits: 0 })} ₴`;
@@ -27,8 +45,12 @@ const AnalyticsPanel = () => {
 
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [topSortBy, setTopSortBy] = useState('revenue_desc');
+  const [revenueSortBy, setRevenueSortBy] = useState('month_asc');
 
-  const buildQuery = useCallback(() => {
+  const hasInvalidDateOrder = Boolean(dateFrom && dateTo && dateTo < dateFrom);
+
+  const buildDateQuery = useCallback(() => {
     const params = new URLSearchParams();
     if (dateFrom) params.set('date_from', dateFrom);
     if (dateTo) params.set('date_to', dateTo);
@@ -36,18 +58,34 @@ const AnalyticsPanel = () => {
     return qs ? `?${qs}` : '';
   }, [dateFrom, dateTo]);
 
+  const buildSummaryQuery = useCallback(() => {
+    const params = new URLSearchParams();
+    if (dateFrom) params.set('date_from', dateFrom);
+    if (dateTo) params.set('date_to', dateTo);
+    if (topSortBy) params.set('top_sort_by', topSortBy);
+    if (revenueSortBy) params.set('revenue_sort_by', revenueSortBy);
+    const qs = params.toString();
+    return qs ? `?${qs}` : '';
+  }, [dateFrom, dateTo, topSortBy, revenueSortBy]);
+
   const loadAnalytics = useCallback(async () => {
+    if (hasInvalidDateOrder) {
+      setError('Дата «Період по» не може бути раніше дати «Період з».');
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError('');
     try {
-      const data = await apiRequest(`/analytics/summary${buildQuery()}`);
+      const data = await apiRequest(`/analytics/summary${buildSummaryQuery()}`);
       setSummary(data);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }, [buildQuery]);
+  }, [buildSummaryQuery, hasInvalidDateOrder]);
 
   useEffect(() => {
     loadAnalytics();
@@ -74,6 +112,11 @@ const AnalyticsPanel = () => {
   }, [exportMenuOpen]);
 
   const handleExport = async (format) => {
+    if (hasInvalidDateOrder) {
+      setError('Виправте діапазон дат перед експортом звіту.');
+      return;
+    }
+
     setExportMenuOpen(false);
     setExportingFormat(format);
     setError('');
@@ -82,8 +125,8 @@ const AnalyticsPanel = () => {
       const today = new Date().toISOString().split('T')[0];
       const endpoint =
         format === 'xlsx'
-          ? `/analytics/export/xlsx${buildQuery()}`
-          : `/analytics/export/csv${buildQuery()}`;
+          ? `/analytics/export/xlsx${buildDateQuery()}`
+          : `/analytics/export/csv${buildDateQuery()}`;
       await apiDownload(endpoint, `rentify_report_${today}.${format}`);
     } catch (err) {
       setError(err.message);
@@ -105,6 +148,9 @@ const AnalyticsPanel = () => {
   const maxMonthlyRevenue = rawMaxRevenue || 1;
   const hasVariance = monthlyData.some((m) => Number(m.revenue || 0) < rawMaxRevenue);
   const isExporting = Boolean(exportingFormat);
+  const hasCustomFilters = Boolean(
+    dateFrom || dateTo || topSortBy !== 'revenue_desc' || revenueSortBy !== 'month_asc',
+  );
 
   return (
     <div className="space-y-6">
@@ -118,7 +164,7 @@ const AnalyticsPanel = () => {
               type="date"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
-              className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-xs text-white focus:border-[#B8FF29] focus:outline-none"
+              className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-xs text-white scheme-dark focus:border-[#B8FF29] focus:outline-none"
             />
           </div>
           <div>
@@ -129,15 +175,17 @@ const AnalyticsPanel = () => {
               type="date"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
-              className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-xs text-white focus:border-[#B8FF29] focus:outline-none"
+              className="rounded-sm border border-white/15 bg-[#090B14] px-3 py-2 text-xs text-white scheme-dark focus:border-[#B8FF29] focus:outline-none"
             />
           </div>
-          {(dateFrom || dateTo) && (
+          {hasCustomFilters && (
             <button
               type="button"
               onClick={() => {
                 setDateFrom('');
                 setDateTo('');
+                setTopSortBy('revenue_desc');
+                setRevenueSortBy('month_asc');
               }}
               className="cursor-pointer rounded-sm border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-300 hover:text-white"
             >
@@ -150,7 +198,7 @@ const AnalyticsPanel = () => {
           <button
             type="button"
             onClick={loadAnalytics}
-            disabled={loading}
+            disabled={loading || hasInvalidDateOrder}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-bold uppercase tracking-[0.14em] text-slate-200 transition hover:border-cyan-400/50 hover:text-cyan-200 disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -160,7 +208,7 @@ const AnalyticsPanel = () => {
           <div ref={exportMenuRef} className="relative">
             <button
               type="button"
-              disabled={isExporting}
+              disabled={isExporting || hasInvalidDateOrder}
               onClick={() => setExportMenuOpen((prev) => !prev)}
               aria-expanded={exportMenuOpen}
               aria-haspopup="menu"
@@ -292,10 +340,28 @@ const AnalyticsPanel = () => {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
             <div className="rounded-2xl border border-white/10 bg-[#111322]/90 p-6 lg:col-span-2">
-              <h3 className="flex items-center gap-2 font-display text-xl font-extrabold uppercase tracking-wide text-white">
-                <BarChart3 className="h-5 w-5 text-cyan-300" />
-                Динаміка виручки
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="flex items-center gap-2 font-display text-xl font-extrabold uppercase tracking-wide text-white">
+                  <BarChart3 className="h-5 w-5 text-cyan-300" />
+                  Динаміка виручки
+                </h3>
+
+                <label className="flex items-center gap-1.5">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+                  <select
+                    value={revenueSortBy}
+                    onChange={(e) => setRevenueSortBy(e.target.value)}
+                    aria-label="Сортування динаміки виручки"
+                    className="rounded-sm border border-white/15 bg-[#090B14] px-2.5 py-1.5 text-[11px] font-semibold text-white focus:border-[#B8FF29] focus:outline-none"
+                  >
+                    {REVENUE_SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
               {monthlyData.length === 0 ? (
                 <p className="mt-8 text-center text-xs uppercase tracking-[0.16em] text-slate-500">
@@ -348,11 +414,27 @@ const AnalyticsPanel = () => {
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#111322]/90 lg:col-span-3">
-              <div className="border-b border-white/10 px-6 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
                 <h3 className="flex items-center gap-2 font-display text-xl font-extrabold uppercase tracking-wide text-white">
                   <Trophy className="h-5 w-5 text-[#B8FF29]" />
-                  Топ обладнання за виручкою
+                  Топ обладнання
                 </h3>
+
+                <label className="flex items-center gap-1.5">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
+                  <select
+                    value={topSortBy}
+                    onChange={(e) => setTopSortBy(e.target.value)}
+                    aria-label="Сортування топ обладнання"
+                    className="rounded-sm border border-white/15 bg-[#090B14] px-2.5 py-1.5 text-[11px] font-semibold text-white focus:border-[#B8FF29] focus:outline-none"
+                  >
+                    {TOP_SORT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               {summary.top_equipment.length === 0 ? (
@@ -377,8 +459,21 @@ const AnalyticsPanel = () => {
                             0{idx + 1}
                           </td>
                           <td className="px-5 py-3.5">
-                            <div className="font-semibold text-white">{item.name}</div>
-                            <div className="text-xs text-cyan-300">{item.category_name}</div>
+                            <Link
+                              to={`/equipment/${item.equipment_id}`}
+                              className="inline-flex items-center gap-1 font-semibold text-white transition hover:text-[#B8FF29]"
+                            >
+                              {item.name}
+                            </Link>
+                            <div className="text-xs text-cyan-300">
+                              {item.category_name}
+                              {Number(item.daily_price) > 0 && (
+                                <span className="text-slate-400">
+                                  {' '}
+                                  · {formatMoney(item.daily_price)}/доба
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-5 py-3.5 text-center font-mono text-slate-200">
                             {item.bookings_count}

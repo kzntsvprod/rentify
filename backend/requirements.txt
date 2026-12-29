@@ -7,3 +7,4 @@ bcrypt
 PyJWT
 pytest
 openpyxl
+passlib

@@ -48,10 +48,6 @@ const RegisterPage = () => {
     <div className="mx-auto w-full max-w-md">
       <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#111322]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:p-6">
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-fuchsia-500 via-violet-500 to-cyan-400" />
-
-        <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-cyan-300">
-          // Новий профіль
-        </p>
         <h1 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-4xl">
           Реєстрація
         </h1>

@@ -39,10 +39,6 @@ const LoginPage = () => {
     <div className="mx-auto w-full max-w-md">
       <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#111322]/90 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-xl sm:p-6">
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-400 via-violet-500 to-[#B8FF29]" />
-
-        <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-[#B8FF29]">
-          // Авторизація
-        </p>
         <h1 className="mt-1 font-display text-3xl font-extrabold uppercase tracking-wide text-white sm:text-4xl">
           Вхід у систему
         </h1>

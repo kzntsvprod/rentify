@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, ChevronDown, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, ChevronDown, RotateCcw, Sparkles, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AlternativesModal from '../components/AlternativesModal';
 import BookingModal from '../components/BookingModal.jsx';
 import CatalogFilters from '../components/CatalogFilters';
 import { RevealOnScroll } from '../components/ScrollEffects';
+import { BookedRangesStrip } from '../components/AvailabilityCalendar';
 import {
   BrandMarquee,
   EquipmentFallbackArt,
@@ -27,6 +28,7 @@ const INITIAL_FILTERS = {
   status: '',
   startDate: '',
   endDate: '',
+  sortBy: 'newest',
 };
 
 async function fetchInitialSnapshot() {
@@ -60,16 +62,21 @@ async function fetchInitialSnapshot() {
   return { equipmentData, categoriesData };
 }
 
-const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
+const EquipmentCatalogCard = ({ item, dateQuery = '', onBook, onFindAlternatives }) => {
   const [failedImgUrl, setFailedImgUrl] = useState(null);
 
   const showImage = Boolean(item.image_url) && failedImgUrl !== item.image_url;
   const isMaintenance = item.status === 'MAINTENANCE';
   const isRented = item.status === 'RENTED';
+  const detailUrl = `/equipment/${item.id}${dateQuery}`;
+  const previewSpecs = Array.isArray(item.specs) ? item.specs.slice(0, 3) : [];
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-white/10 bg-[#111322]/90 transition duration-300 hover:-translate-y-1.5 hover:border-[#B8FF29]/60 hover:shadow-[0_18px_50px_rgba(139,92,246,0.28)]">
-      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0A0C16]">
+      <Link
+        to={detailUrl}
+        className="relative block aspect-[16/10] w-full overflow-hidden bg-[#0A0C16]"
+      >
         {showImage ? (
           <img
             src={item.image_url}
@@ -84,22 +91,53 @@ const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
         <div className="absolute left-3 top-3">
           <StatusBadge status={item.status} />
         </div>
-      </div>
+      </Link>
 
       <div className="flex flex-1 flex-col p-5">
-        <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-300">
-          {item.category_name || 'Без категорії'}
-        </span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-300">
+            {item.category_name || 'Без категорії'}
+          </span>
+          <Link
+            to={detailUrl}
+            className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 transition hover:text-[#B8FF29]"
+          >
+            Детальніше
+            <ArrowUpRight className="h-3 w-3" />
+          </Link>
+        </div>
 
-        <h3 className="mt-1.5 font-display text-2xl font-bold uppercase tracking-wide text-white transition group-hover:text-[#B8FF29]">
-          {item.name}
-        </h3>
+        <Link to={detailUrl} className="mt-1.5 block">
+          <h3 className="font-display text-2xl font-bold uppercase tracking-wide text-white transition group-hover:text-[#B8FF29]">
+            {item.name}
+          </h3>
+        </Link>
 
         {item.description && (
           <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-400">
             {item.description}
           </p>
         )}
+
+        {previewSpecs.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {previewSpecs.map((spec, idx) => (
+              <span
+                key={`${spec.label}-${idx}`}
+                className="rounded-sm border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-slate-300"
+              >
+                <span className="text-slate-400">{spec.label}:</span> {spec.value}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <BookedRangesStrip
+          ranges={item.booked_ranges}
+          maxVisible={2}
+          emptyText={isMaintenance ? '' : 'Вільний на найближчі дати'}
+          className="mt-3"
+        />
 
         <div className="mt-auto space-y-4 border-t border-white/10 pt-5">
           <div className="flex items-end justify-between">
@@ -115,7 +153,10 @@ const EquipmentCatalogCard = ({ item, onBook, onFindAlternatives }) => {
               </div>
             </div>
 
-            <span className="rounded-sm border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300">
+            <span
+              title={String(item.id || '')}
+              className="rounded-sm border border-white/10 bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-slate-300"
+            >
               #{String(item.id || '').slice(-4)}
             </span>
           </div>
@@ -203,7 +244,7 @@ const CatalogPage = () => {
 
   const [selectedEquipment, setSelectedEquipment] = useState(null);
   const [alternativesTarget, setAlternativesTarget] = useState(null);
-  const [bookingBanner, setBookingBanner] = useState('');
+  const [bookingBanner, setBookingBanner] = useState(null);
 
   const isAdmin = user?.role === 'ADMIN';
   const isManager = user?.role === 'MANAGER';
@@ -265,7 +306,8 @@ const CatalogPage = () => {
     filters.categoryId ||
     filters.status ||
     filters.startDate ||
-    filters.endDate,
+    filters.endDate ||
+    (filters.sortBy && filters.sortBy !== 'newest'),
   );
 
   useEffect(() => {
@@ -323,6 +365,9 @@ const CatalogPage = () => {
       params.append('startDate', filters.startDate);
       params.append('endDate', filters.endDate);
     }
+    if (filters.sortBy && filters.sortBy !== 'newest') {
+      params.append('sort_by', filters.sortBy);
+    }
 
     const query = params.toString();
     return {
@@ -337,6 +382,7 @@ const CatalogPage = () => {
     filters.status,
     filters.startDate,
     filters.endDate,
+    filters.sortBy,
     hasOnlyOneDate,
     hasInvalidDateOrder,
     hasNegativePrice,
@@ -382,10 +428,12 @@ const CatalogPage = () => {
 
   const handleBookingSuccess = (booking) => {
     const bookedName = booking?.equipment_name || selectedEquipment?.name || 'девайс';
+    const bookedId = booking?.equipment_id || selectedEquipment?.id || null;
     setSelectedEquipment(null);
-    setBookingBanner(
-      `Заброньовано «${bookedName}» на період ${booking.start_date} — ${booking.end_date} (${booking.total_price} ₴).`,
-    );
+    setBookingBanner({
+      message: `Заброньовано «${bookedName}» на період ${booking.start_date} — ${booking.end_date} (${booking.total_price} ₴).`,
+      equipmentId: bookedId,
+    });
     setReloadKey((prev) => prev + 1);
     fetchInitialSnapshot()
       .then(({ equipmentData, categoriesData }) => {
@@ -422,6 +470,10 @@ const CatalogPage = () => {
     };
   }, [allItems]);
 
+  const dateQuery = hasValidDateRange
+    ? `?startDate=${encodeURIComponent(filters.startDate)}&endDate=${encodeURIComponent(filters.endDate)}`
+    : '';
+
   const scrollToSection = (id) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -455,7 +507,6 @@ const CatalogPage = () => {
                 className="flex cursor-pointer items-center gap-2 rounded-sm bg-[#B8FF29] px-7 py-3.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#080910] shadow-[0_0_28px_rgba(184,255,41,0.35)] transition hover:-translate-y-0.5 hover:bg-[#c8ff57] hover:shadow-[0_0_42px_rgba(184,255,41,0.6)]"
               >
                 Дивитись каталог
-                <ArrowRight className="h-4 w-4" />
               </button>
 
               {isAdmin ? (
@@ -705,19 +756,29 @@ const CatalogPage = () => {
         </RevealOnScroll>
 
         {bookingBanner && (
-          <div className="flex items-center justify-between gap-3 rounded-sm border border-[#B8FF29]/45 bg-[#B8FF29]/10 px-4 py-3 text-sm text-[#B8FF29] shadow-[0_0_24px_rgba(184,255,41,0.12)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-[#B8FF29]/45 bg-[#B8FF29]/10 px-4 py-3 text-sm text-[#B8FF29] shadow-[0_0_24px_rgba(184,255,41,0.12)]">
             <div className="flex items-center gap-2.5">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>{bookingBanner}</span>
+              <span>{bookingBanner.message}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => setBookingBanner('')}
-              aria-label="Закрити сповіщення"
-              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-[#B8FF29]/30 text-[#B8FF29] transition hover:bg-[#B8FF29]/20"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-3">
+              {bookingBanner.equipmentId && (
+                <Link
+                  to={`/equipment/${bookingBanner.equipmentId}`}
+                  className="inline-flex items-center gap-1 text-xs font-extrabold uppercase tracking-wider underline underline-offset-4 transition hover:opacity-80"
+                >
+                  Картка девайсу
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setBookingBanner(null)}
+                aria-label="Закрити сповіщення"
+                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm border border-[#B8FF29]/30 text-[#B8FF29] transition hover:bg-[#B8FF29]/20"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -763,6 +824,7 @@ const CatalogPage = () => {
               <RevealOnScroll key={item.id} delay={(idx % 3) * 90}>
                 <EquipmentCatalogCard
                   item={item}
+                  dateQuery={dateQuery}
                   onBook={setSelectedEquipment}
                   onFindAlternatives={setAlternativesTarget}
                 />

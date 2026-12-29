@@ -50,6 +50,8 @@ class AnalyticsService:
         date_from: str | None = None,
         date_to: str | None = None,
         top_limit: int = 5,
+        top_sort_by: str = "revenue_desc",
+        revenue_sort_by: str = "month_asc",
     ) -> dict:
         eq_map, _ = await self._load_maps()
         bookings = [doc async for doc in self.bookings_col.find({})]
@@ -66,7 +68,9 @@ class AnalyticsService:
         completed_count = 0
         cancelled_count = 0
 
-        eq_stats = defaultdict(lambda: {"bookings_count": 0, "total_revenue": 0.0})
+        eq_stats = defaultdict(
+            lambda: {"bookings_count": 0, "total_revenue": 0.0, "fallback_name": None}
+        )
         monthly_stats = defaultdict(lambda: {"revenue": 0.0, "bookings_count": 0})
 
         for b in bookings:
@@ -91,6 +95,8 @@ class AnalyticsService:
 
             eq_stats[eq_id]["bookings_count"] += 1
             eq_stats[eq_id]["total_revenue"] += price
+            if not eq_stats[eq_id]["fallback_name"] and b.get("equipment_name"):
+                eq_stats[eq_id]["fallback_name"] = b.get("equipment_name")
 
             monthly_stats[month_key]["revenue"] += price
             monthly_stats[month_key]["bookings_count"] += 1
@@ -113,17 +119,41 @@ class AnalyticsService:
         top_equipment = []
         for eq_id, stats in eq_stats.items():
             eq_info = eq_map.get(eq_id)
+            fallback_name = stats["fallback_name"] or f"Видалений девайс ({eq_id[-6:]})"
             top_equipment.append(
                 {
                     "equipment_id": eq_id,
-                    "name": eq_info["name"] if eq_info else f"Видалений девайс ({eq_id[-6:]})",
+                    "name": eq_info["name"] if eq_info else fallback_name,
                     "category_name": eq_info["category_name"] if eq_info else "—",
                     "daily_price": eq_info["daily_price"] if eq_info else 0.0,
                     "bookings_count": stats["bookings_count"],
                     "total_revenue": round(stats["total_revenue"], 2),
                 }
             )
-        top_equipment.sort(key=lambda x: (x["total_revenue"], x["bookings_count"]), reverse=True)
+
+        top_sort = (
+            top_sort_by.value if hasattr(top_sort_by, "value") else str(top_sort_by or "revenue_desc")
+        ).lower()
+
+        if top_sort == "bookings_desc":
+            top_equipment.sort(
+                key=lambda x: (x["bookings_count"], x["total_revenue"]),
+                reverse=True,
+            )
+        elif top_sort == "price_desc":
+            top_equipment.sort(
+                key=lambda x: (x["daily_price"], x["total_revenue"]),
+                reverse=True,
+            )
+        elif top_sort == "price_asc":
+            top_equipment.sort(key=lambda x: (x["daily_price"], -x["total_revenue"]))
+        elif top_sort == "name_asc":
+            top_equipment.sort(key=lambda x: (x["name"].lower(), -x["total_revenue"]))
+        else:
+            top_equipment.sort(
+                key=lambda x: (x["total_revenue"], x["bookings_count"]),
+                reverse=True,
+            )
 
         revenue_by_month = [
             {
@@ -131,8 +161,31 @@ class AnalyticsService:
                 "revenue": round(vals["revenue"], 2),
                 "bookings_count": vals["bookings_count"],
             }
-            for month, vals in sorted(monthly_stats.items())
+            for month, vals in monthly_stats.items()
         ]
+
+        rev_sort = (
+            revenue_sort_by.value
+            if hasattr(revenue_sort_by, "value")
+            else str(revenue_sort_by or "month_asc")
+        ).lower()
+
+        if rev_sort == "month_desc":
+            revenue_by_month.sort(key=lambda x: x["month"], reverse=True)
+        elif rev_sort == "revenue_desc":
+            revenue_by_month.sort(
+                key=lambda x: (x["revenue"], x["month"]),
+                reverse=True,
+            )
+        elif rev_sort == "revenue_asc":
+            revenue_by_month.sort(key=lambda x: (x["revenue"], x["month"]))
+        elif rev_sort == "bookings_desc":
+            revenue_by_month.sort(
+                key=lambda x: (x["bookings_count"], x["revenue"]),
+                reverse=True,
+            )
+        else:
+            revenue_by_month.sort(key=lambda x: x["month"])
 
         return {
             "total_revenue": total_revenue,
@@ -189,14 +242,14 @@ class AnalyticsService:
             writer.writerow(
                 [
                     str(b["_id"]),
-                    user.get("full_name", "—"),
-                    user.get("email", "—"),
-                    eq.get("name", "—"),
-                    eq.get("category_name", "—"),
+                    user.get("full_name") or b.get("user_full_name") or "—",
+                    user.get("email") or b.get("user_email") or "—",
+                    eq.get("name") or b.get("equipment_name") or "—",
+                    eq.get("category_name") or "—",
                     self._norm_date(b.get("start_date")),
                     self._norm_date(b.get("end_date")),
                     self._norm_date(b.get("actual_return_date")) or "—",
-                    b.get("status", "—"),
+                    b.get("status") or "—",
                     f"{float(b.get('total_price', 0) or 0):.2f}",
                 ]
             )
@@ -204,9 +257,9 @@ class AnalyticsService:
         return output.getvalue()
 
     async def export_bookings_xlsx(
-            self,
-            date_from: str | None = None,
-            date_to: str | None = None,
+        self,
+        date_from: str | None = None,
+        date_to: str | None = None,
     ) -> bytes:
         eq_map, user_map = await self._load_maps()
         cursor = self.bookings_col.find({}).sort("_id", -1)
@@ -250,14 +303,14 @@ class AnalyticsService:
             ws.append(
                 [
                     str(b["_id"]),
-                    user.get("full_name", "—"),
-                    user.get("email", "—"),
-                    eq.get("name", "—"),
-                    eq.get("category_name", "—"),
+                    user.get("full_name") or b.get("user_full_name") or "—",
+                    user.get("email") or b.get("user_email") or "—",
+                    eq.get("name") or b.get("equipment_name") or "—",
+                    eq.get("category_name") or "—",
                     self._norm_date(b.get("start_date")),
                     self._norm_date(b.get("end_date")),
                     self._norm_date(b.get("actual_return_date")) or "—",
-                    b.get("status", "—"),
+                    b.get("status") or "—",
                     round(float(b.get("total_price", 0) or 0), 2),
                 ]
             )

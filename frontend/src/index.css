@@ -94,3 +94,53 @@
 .marquee-wrapper:hover .animate-marquee {
     animation-play-state: paused;
 }
+
+@layer base {
+    html::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+    }
+
+    html::-webkit-scrollbar-track {
+        background: #080910;
+        border-left: 1px solid rgba(255, 255, 255, 0.04);
+    }
+
+    html::-webkit-scrollbar-thumb {
+        border-radius: 9999px;
+        border: 2px solid #080910;
+        background-image: linear-gradient(
+                180deg,
+                rgba(184, 255, 41, 0.45) 0%,
+                rgba(184, 255, 41, 0.8) 50%,
+                rgba(184, 255, 41, 0.45) 100%
+        );
+    }
+
+    html::-webkit-scrollbar-thumb:hover {
+        border: 1px solid #080910;
+        background-image: linear-gradient(
+                180deg,
+                #b8ff29 0%,
+                #d4ff73 50%,
+                #b8ff29 100%
+        );
+    }
+
+    html::-webkit-scrollbar-thumb:active {
+        border: 1px solid #080910;
+        background-image: none;
+        background-color: #c8ff57;
+    }
+
+    html::-webkit-scrollbar-corner {
+        background: #080910;
+    }
+
+    @supports (-moz-appearance: none) {
+        html {
+            scrollbar-width: thin;
+            scrollbar-color: #b8ff29 #080910;
+        }
+    }
+}

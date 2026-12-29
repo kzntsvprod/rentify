@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, RotateCcw, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Calendar, RotateCcw, Search, X } from 'lucide-react';
 import { getTodayIso } from '../utils/datePrice';
 
 const STATUS_OPTIONS = [
@@ -6,6 +6,15 @@ const STATUS_OPTIONS = [
   { value: 'AVAILABLE', label: 'Доступно' },
   { value: 'RENTED', label: 'В оренді' },
   { value: 'MAINTENANCE', label: 'На обслуговуванні' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'За замовчуванням (новіші)' },
+  { value: 'price_asc', label: 'Ціна: від дешевших' },
+  { value: 'price_desc', label: 'Ціна: від дорожчих' },
+  { value: 'name_asc', label: 'Назва: А → Я' },
+  { value: 'name_desc', label: 'Назва: Я → А' },
+  { value: 'status', label: 'Статус: спочатку вільні' },
 ];
 
 export default function CatalogFilters({
@@ -27,7 +36,8 @@ export default function CatalogFilters({
     filters.categoryId ||
     filters.status ||
     filters.startDate ||
-    filters.endDate,
+    filters.endDate ||
+    (filters.sortBy && filters.sortBy !== 'newest'),
   );
 
   const handleField = (field) => (e) => {
@@ -50,7 +60,7 @@ export default function CatalogFilters({
         <label className="flex flex-col gap-1.5 md:col-span-2">
           <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
             <Search className="h-3 w-3" />
-            Пошук за назвою
+            Пошук за назвою,характеристиками або ID девайсу...
           </span>
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -107,7 +117,7 @@ export default function CatalogFilters({
         </label>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-6">
         <label className="flex flex-col gap-1.5">
           <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
             Категорія
@@ -169,6 +179,24 @@ export default function CatalogFilters({
             onChange={handleField('endDate')}
             className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white transition [color-scheme:dark] focus:border-[#B8FF29] focus:outline-none"
           />
+        </label>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-300">
+            <ArrowUpDown className="h-3 w-3" />
+            Сортування
+          </span>
+          <select
+            value={filters.sortBy || 'newest'}
+            onChange={handleField('sortBy')}
+            className="w-full rounded-sm border border-white/15 bg-[#090B14] px-3.5 py-2.5 text-sm text-white transition focus:border-[#B8FF29] focus:outline-none"
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </label>
 
         <div className="flex items-end">

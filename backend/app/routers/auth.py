@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Query, status
 from ..database import get_database
 from ..repositories.user_repo import UserRepository
 from ..services.auth_service import AuthService
-from ..schemas.enums import UserRole
+from ..schemas.enums import UserRole, UserSortBy
 from ..schemas.user import UserRegister, UserLogin, UserOut, TokenResponse, RoleUpdate
 from ..security import get_current_user, require_roles
 
@@ -34,10 +34,11 @@ async def list_users(
         default=None,
         description="Пошук користувача за ім'ям або email",
     ),
+    sort_by: UserSortBy = Query(default=UserSortBy.CREATED_DESC),
     _: dict = Depends(require_roles(UserRole.ADMIN)),
     service: AuthService = Depends(get_auth_service),
 ):
-    return await service.list_users(search=search)
+    return await service.list_users(search=search, sort_by=sort_by)
 
 
 @router.patch("/users/{user_id}/role", response_model=UserOut)

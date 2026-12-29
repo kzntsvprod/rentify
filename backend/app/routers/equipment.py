@@ -5,8 +5,9 @@ from ..database import get_database
 from ..repositories.booking_repo import BookingRepository
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
-from ..schemas.enums import EquipmentStatus, UserRole
+from ..schemas.enums import AlternativeSortBy, EquipmentSortBy, EquipmentStatus, UserRole
 from ..schemas.equipment import (
+    BookedDateRange,
     EquipmentCreate,
     EquipmentOut,
     EquipmentStatusUpdate,
@@ -42,6 +43,7 @@ async def list_equipment(
     max_price: float | None = Query(default=None, ge=0),
     start_date: date | None = Query(default=None, alias="startDate"),
     end_date: date | None = Query(default=None, alias="endDate"),
+    sort_by: EquipmentSortBy = Query(default=EquipmentSortBy.NEWEST),
     service: EquipmentService = Depends(get_equipment_service),
 ):
     return await service.list_equipment(
@@ -52,15 +54,30 @@ async def list_equipment(
         max_price=max_price,
         start_date=start_date,
         end_date=end_date,
+        sort_by=sort_by,
     )
+
+
+@router.get("/{equipment_id}/booked-dates", response_model=list[BookedDateRange])
+async def get_equipment_booked_dates(
+    equipment_id: str,
+    service: EquipmentService = Depends(get_equipment_service),
+):
+    return await service.get_booked_dates(equipment_id)
 
 
 @router.get("/{equipment_id}", response_model=EquipmentOut)
 async def get_equipment(
     equipment_id: str,
+    start_date: date | None = Query(default=None, alias="startDate"),
+    end_date: date | None = Query(default=None, alias="endDate"),
     service: EquipmentService = Depends(get_equipment_service),
 ):
-    return await service.get_equipment(equipment_id)
+    return await service.get_equipment(
+        equipment_id=equipment_id,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
 
 @router.get("/{equipment_id}/alternatives", response_model=list[RankedAlternativeOut])
@@ -69,6 +86,7 @@ async def get_equipment_alternatives(
     start_date: date | None = Query(default=None, description="YYYY-MM-DD"),
     end_date: date | None = Query(default=None, description="YYYY-MM-DD"),
     limit: int = Query(default=3, ge=1, le=6),
+    sort_by: AlternativeSortBy = Query(default=AlternativeSortBy.MATCH_DESC),
     service: RecommendationService = Depends(get_recommendation_service),
 ):
     return await service.get_ranked_alternatives(
@@ -76,6 +94,7 @@ async def get_equipment_alternatives(
         start_date=start_date.isoformat() if start_date else None,
         end_date=end_date.isoformat() if end_date else None,
         limit=limit,
+        sort_by=sort_by,
     )
 
 

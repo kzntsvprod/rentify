@@ -1,7 +1,9 @@
 import re
 from collections import Counter
+from datetime import date
 from bson import ObjectId
 from fastapi import HTTPException, status
+from ..schemas.enums import AlternativeSortBy
 
 
 class RecommendationService:
@@ -18,6 +20,15 @@ class RecommendationService:
         return set(tokens)
 
     @staticmethod
+    def _build_text_blob(doc: dict) -> str:
+        specs_text = " ".join(
+            f"{s.get('label', '')} {s.get('value', '')}"
+            for s in (doc.get("specs") or [])
+            if isinstance(s, dict)
+        )
+        return f"{doc.get('name', '')} {doc.get('description', '')} {specs_text}"
+
+    @staticmethod
     def _dates_overlap(start_a: str, end_a: str, start_b: str, end_b: str) -> bool:
         return start_a <= end_b and end_a >= start_b
 
@@ -27,7 +38,19 @@ class RecommendationService:
         start_date: str | None = None,
         end_date: str | None = None,
         limit: int = 3,
+        sort_by: AlternativeSortBy = AlternativeSortBy.MATCH_DESC,
     ) -> list[dict]:
+        if (start_date is None) ^ (end_date is None):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Потрібно передати обидві дати: start_date та end_date",
+            )
+        if start_date and end_date and end_date < start_date:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Кінцева дата не може бути раніше початкової",
+            )
+
         if not ObjectId.is_valid(equipment_id):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -47,6 +70,11 @@ class RecommendationService:
         all_equipment = [doc async for doc in self.equipment_col.find({})]
         all_bookings = [doc async for doc in self.bookings_col.find({})]
 
+        today_iso = date.today().isoformat()
+        has_dates = bool(start_date and end_date)
+        includes_today = bool(has_dates and start_date <= today_iso <= end_date)
+
+        rented_today_ids: set[str] = set()
         busy_ids: set[str] = set()
         popularity = Counter()
 
@@ -57,18 +85,21 @@ class RecommendationService:
             if b_status != "CANCELLED":
                 popularity[b_eq_id] += 1
 
-            if b_status == "ACTIVE" and start_date and end_date:
+            if b_status == "ACTIVE":
                 b_start = str(b.get("start_date", ""))[:10]
                 b_end = str(b.get("end_date", ""))[:10]
-                if b_start and b_end and self._dates_overlap(start_date, end_date, b_start, b_end):
-                    busy_ids.add(b_eq_id)
+                if b_start and b_end:
+                    if self._dates_overlap(today_iso, today_iso, b_start, b_end):
+                        rented_today_ids.add(b_eq_id)
+                    if has_dates and self._dates_overlap(start_date, end_date, b_start, b_end):
+                        busy_ids.add(b_eq_id)
 
         max_pop = max(popularity.values(), default=0)
 
         target_id = str(target["_id"])
         target_cat = str(target.get("category_id", ""))
         target_price = float(target.get("daily_price", 0) or 0)
-        target_tokens = self._tokenize(f"{target.get('name', '')} {target.get('description', '')}")
+        target_tokens = self._tokenize(self._build_text_blob(target))
 
         ranked = []
         for cand in all_equipment:
@@ -76,17 +107,25 @@ class RecommendationService:
             if cand_id == target_id:
                 continue
 
-            cand_status = str(cand.get("status", "AVAILABLE")).upper()
-            if cand_status != "AVAILABLE":
+            raw_status = str(cand.get("status", "AVAILABLE")).upper()
+            if raw_status == "MAINTENANCE":
                 continue
 
-            if cand_id in busy_ids:
-                continue
+            if has_dates:
+                if cand_id in busy_ids:
+                    continue
+                if raw_status == "RENTED" and includes_today and cand_id not in rented_today_ids:
+                    continue
+                effective_status = "AVAILABLE"
+            else:
+                if raw_status != "AVAILABLE" or cand_id in rented_today_ids:
+                    continue
+                effective_status = "AVAILABLE"
 
             cand_cat = str(cand.get("category_id", ""))
             cand_price = float(cand.get("daily_price", 0) or 0)
             cand_pop = popularity[cand_id]
-            cand_tokens = self._tokenize(f"{cand.get('name', '')} {cand.get('description', '')}")
+            cand_tokens = self._tokenize(self._build_text_blob(cand))
 
             reasons = []
 
@@ -114,7 +153,7 @@ class RecommendationService:
             if jaccard >= 0.2:
                 reasons.append("Схожі характеристики")
 
-            if start_date and end_date:
+            if has_dates:
                 reasons.append("Вільний на обрані дати")
 
             total_score = int(round(min(100.0, cat_score + price_score + pop_score + text_score)))
@@ -126,9 +165,10 @@ class RecommendationService:
                     "category_id": cand_cat,
                     "category_name": cat_map.get(cand_cat, "Без категорії"),
                     "daily_price": cand_price,
-                    "status": cand_status,
+                    "status": effective_status,
                     "description": cand.get("description"),
                     "image_url": cand.get("image_url"),
+                    "specs": cand.get("specs") or [],
                     "match_score": total_score,
                     "price_diff": price_diff,
                     "bookings_count": cand_pop,
@@ -136,5 +176,15 @@ class RecommendationService:
                 }
             )
 
-        ranked.sort(key=lambda item: (item["match_score"], -abs(item["price_diff"])), reverse=True)
+        if sort_by == AlternativeSortBy.PRICE_ASC:
+            ranked.sort(key=lambda item: (item["daily_price"], -item["match_score"]))
+        elif sort_by == AlternativeSortBy.PRICE_DESC:
+            ranked.sort(key=lambda item: (-item["daily_price"], -item["match_score"]))
+        elif sort_by == AlternativeSortBy.POPULAR_DESC:
+            ranked.sort(key=lambda item: (-item["bookings_count"], -item["match_score"]))
+        elif sort_by == AlternativeSortBy.NAME_ASC:
+            ranked.sort(key=lambda item: (item["name"].lower(), -item["match_score"]))
+        else:
+            ranked.sort(key=lambda item: (item["match_score"], -abs(item["price_diff"])), reverse=True)
+
         return ranked[:limit]

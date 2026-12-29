@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Info, ShieldAlert, X } from 'lucide-react';
 
 const ToastContext = createContext(null);
@@ -40,9 +41,9 @@ export const ToastProvider = ({ children }) => {
   }, []);
 
   const addToast = useCallback(
-    ({ type = 'info', title, message, duration = 4500 }) => {
+    ({ type = 'info', title, message, duration = 4500, action = null }) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, type, title, message }]);
+      setToasts((prev) => [...prev.slice(-3), { id, type, title, message, action }]);
 
       if (duration > 0) {
         const timer = window.setTimeout(() => {
@@ -57,12 +58,14 @@ export const ToastProvider = ({ children }) => {
 
   const toast = useMemo(
     () => ({
-      success: (message, title = 'Успішно') => addToast({ type: 'success', title, message }),
-      error: (message, title = 'Помилка') =>
-        addToast({ type: 'error', title, message, duration: 6000 }),
-      warning: (message, title = 'Увага') =>
-        addToast({ type: 'warning', title, message, duration: 5500 }),
-      info: (message, title = 'Інформація') => addToast({ type: 'info', title, message }),
+      success: (message, title = 'Успішно', options = {}) =>
+        addToast({ type: 'success', title, message, duration: 5500, ...options }),
+      error: (message, title = 'Помилка', options = {}) =>
+        addToast({ type: 'error', title, message, duration: 6000, ...options }),
+      warning: (message, title = 'Увага', options = {}) =>
+        addToast({ type: 'warning', title, message, duration: 5500, ...options }),
+      info: (message, title = 'Інформація', options = {}) =>
+        addToast({ type: 'info', title, message, ...options }),
       dismiss: dismissToast,
     }),
     [addToast, dismissToast],
@@ -96,6 +99,16 @@ export const ToastProvider = ({ children }) => {
                   </p>
                 )}
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-200">{item.message}</p>
+
+                {item.action?.to && (
+                  <Link
+                    to={item.action.to}
+                    onClick={() => dismissToast(item.id)}
+                    className={`mt-2 inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-[0.14em] underline underline-offset-4 transition hover:opacity-80 ${config.accent}`}
+                  >
+                    {item.action.label || 'Відкрити картку'}
+                  </Link>
+                )}
               </div>
 
               <button

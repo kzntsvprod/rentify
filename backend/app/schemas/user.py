@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from .enums import UserRole
 
 
@@ -12,17 +12,6 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
-
-
-class UserOut(BaseModel):
-    id: str
-    email: EmailStr
-    full_name: str
-    role: UserRole
-
-
-class UserRoleUpdate(BaseModel):
-    role: UserRole
 
 
 class UserOut(BaseModel):

@@ -6,7 +6,7 @@ def parse_date(value: date | datetime | str) -> date:
         return value.date()
     if isinstance(value, date):
         return value
-    return date.fromisoformat(value)
+    return date.fromisoformat(str(value)[:10])
 
 
 def validate_date_range(start_date: date, end_date: date) -> None:

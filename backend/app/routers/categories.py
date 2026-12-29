@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Response, status, Query
 from ..database import get_database
 from ..repositories.category_repo import CategoryRepository
 from ..repositories.equipment_repo import EquipmentRepository
 from ..services.equipment_service import CategoryService
-from ..schemas.enums import UserRole
+from ..schemas.enums import UserRole, CategorySortBy
 from ..schemas.equipment import CategoryCreate, CategoryOut
 from ..security import require_roles
 
@@ -16,8 +16,11 @@ def get_category_service() -> CategoryService:
 
 
 @router.get("", response_model=list[CategoryOut])
-async def list_categories(service: CategoryService = Depends(get_category_service)):
-    return await service.list_categories()
+async def list_categories(
+    sort_by: CategorySortBy = Query(default=CategorySortBy.NAME_ASC),
+    service: CategoryService = Depends(get_category_service),
+):
+    return await service.list_categories(sort_by=sort_by)
 
 
 @router.post("", response_model=CategoryOut, status_code=status.HTTP_201_CREATED)

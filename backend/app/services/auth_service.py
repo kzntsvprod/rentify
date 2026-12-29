@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from ..repositories.user_repo import UserRepository
-from ..schemas.enums import UserRole
+from ..schemas.enums import UserRole, UserSortBy
 from ..schemas.user import UserLogin, UserRegister
 from ..security import create_access_token, hash_password, verify_password
 
@@ -63,7 +63,11 @@ class AuthService:
             "user": self._public_user(user),
         }
 
-    async def list_users(self, search: str | None = None) -> list[dict]:
+    async def list_users(
+        self,
+        search: str | None = None,
+        sort_by: UserSortBy = UserSortBy.CREATED_DESC,
+    ) -> list[dict]:
         users = await self.user_repo.list_all()
         if search and search.strip():
             query = search.strip().lower()
@@ -72,6 +76,37 @@ class AuthService:
                 for u in users
                 if query in u["full_name"].lower() or query in u["email"].lower()
             ]
+
+        def _created_ts(u: dict) -> float:
+            val = u.get("created_at")
+            if isinstance(val, datetime):
+                aware = val if val.tzinfo is not None else val.replace(tzinfo=timezone.utc)
+                return aware.timestamp()
+            return 0.0
+
+        if sort_by == UserSortBy.CREATED_DESC:
+            users.sort(key=_created_ts, reverse=True)
+        elif sort_by == UserSortBy.CREATED_ASC:
+            users.sort(key=_created_ts)
+        elif sort_by == UserSortBy.NAME_ASC:
+            users.sort(key=lambda u: str(u.get("full_name", "")).lower())
+        elif sort_by == UserSortBy.NAME_DESC:
+            users.sort(key=lambda u: str(u.get("full_name", "")).lower(), reverse=True)
+        elif sort_by == UserSortBy.EMAIL_ASC:
+            users.sort(key=lambda u: str(u.get("email", "")).lower())
+        elif sort_by == UserSortBy.ROLE:
+            role_order = {
+                UserRole.ADMIN.value: 0,
+                UserRole.MANAGER.value: 1,
+                UserRole.CLIENT.value: 2,
+            }
+            users.sort(
+                key=lambda u: (
+                    role_order.get(str(u.get("role", "")), 9),
+                    str(u.get("full_name", "")).lower(),
+                )
+            )
+
         return [self._public_user(u) for u in users]
 
     async def change_role(
